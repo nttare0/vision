@@ -41,7 +41,7 @@
 
 > 提示：LLM Vision 已包含在默认 HACS 仓库中。你可以直接通过 HACS 安装，或点击下面的按钮在 Home Assistant 中打开。
 
-[![在 Home Assistant Community Store 中打开仓库](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=valentinfrlch&repository=ha-llmvision&category=Integration)
+[![在 Home Assistant Community Store 中打开仓库](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=nttare0&repository=vision&category=Integration)
 
 1. 在 HACS 中安装 `LLM Vision`。
 2. 重启 Home Assistant。
@@ -77,7 +77,7 @@
 
 **请求新功能：** 如果你有功能想法，可以创建 Feature Request。
 
-提交入口：[Create new issue](https://github.com/valentinfrlch/ha-llmvision/issues/new/choose)。
+提交入口：[Create new issue](https://github.com/nttare0/vision/issues/new/choose)。
 
 ## 支持项目
 
