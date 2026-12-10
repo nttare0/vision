@@ -22,7 +22,7 @@ Thank you for your interest in contributing to **LLM Vision**! All kinds of cont
 
 If you're unsure about something, have questions about the codebase, or need guidance on how to approach a contribution, don't hesitate to reach out on **[Discord](https://discord.gg/wuFeMfCMRB)**. We're always happy to answer questions and provide support.
 
-You can also check the [Discussions](https://github.com/valentinfrlch/ha-llmvision/discussions) tab for technical questions or browse the [Documentation](https://llm-vision.gitbook.io/getting-started) for context on how things work.
+You can also check the [Discussions](https://github.com/nttare0/vision/discussions) tab for technical questions or browse the [Documentation](https://llm-vision.gitbook.io/getting-started) for context on how things work.
 
 ---
 
@@ -47,7 +47,7 @@ All contributed code should reflect genuine understanding of what it does and wh
 
 ## Reporting Bugs & Feature Requests
 
-Please use [GitHub Issues](https://github.com/valentinfrlch/ha-llmvision/issues/new/choose) for bug reports and feature requests rather than pull requests. Check existing issues before opening a new one, and include debug logs for bug reports (debugging can be enabled on the integration's settings page).
+Please use [GitHub Issues](https://github.com/nttare0/vision/issues/new/choose) for bug reports and feature requests rather than pull requests. Check existing issues before opening a new one, and include debug logs for bug reports (debugging can be enabled on the integration's settings page).
 
 ---
 

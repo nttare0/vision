@@ -13,7 +13,7 @@ body:
   attributes:
     label: Checklist
     options:
-      - label: I'm running the newest version of LLM Vision <https://github.com/valentinfrlch/ha-llmvision/releases/latest>
+      - label: I'm running the newest version of LLM Vision <https://github.com/nttare0/vision/releases/latest>
         required: true
       - label: I have enabled debug logging for the integration.
         required: true
@@ -23,7 +23,7 @@ body:
         required: true
       - label: This is a bug and not a feature request.
         required: true
-      - label: I have searched [open issues](https://github.com/valentinfrlch/ha-llmvision/issues) for my problem.
+      - label: I have searched [open issues](https://github.com/nttare0/vision/issues) for my problem.
         required: true
 - type: textarea
   attributes:
