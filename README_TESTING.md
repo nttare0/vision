@@ -23,7 +23,7 @@ This guide provides instructions for setting up the testing environment, running
 
 ```bash
 # Navigate to the project root directory
-cd ha-llmvision
+cd llm-vision
 
 # Create a virtual environment
 python -m venv .venv
@@ -301,7 +301,7 @@ def mock_config_entry():
 **Solution:**
 ```bash
 # Ensure you're in the project root directory
-cd ha-llmvision
+cd llm-vision
 
 # Ensure virtual environment is activated
 source .venv/bin/activate
@@ -515,7 +515,7 @@ For those who want to get started quickly:
 ```bash
 # 1. Clone the repository (if not already done)
 git clone <repository-url>
-cd ha-llmvision
+cd llm-vision
 
 # 2. Create and activate virtual environment
 python -m venv .venv
