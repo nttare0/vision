@@ -34,14 +34,38 @@ jobs:
 
       - name: Run unit tests
         run: |
-          pytest tests/ -v -m "not integration" --tb=short
+          set -o pipefail
+          pytest tests/ -v -m "not integration" --tb=long 2>&1 | tee /tmp/pytest-output.txt || {
+            echo "::group::Failed tests"
+            grep -E "^(FAILED|ERROR) " /tmp/pytest-output.txt || true
+            echo "::endgroup::"
+            grep -E "^(FAILED|ERROR) " /tmp/pytest-output.txt | sed 's/^/::error::/' || true
+            sed -n '/=* ERRORS =*/,$p' /tmp/pytest-output.txt | head -45 | sed 's/^/::error::TB: /' || true
+            {
+              echo "### ❌ Unit test failures"
+              echo '```'
+              grep -E "^(FAILED|ERROR) " /tmp/pytest-output.txt || true
+              echo '```'
+              echo "<details><summary>Full output tail</summary>"
+              echo '```'
+              tail -n 100 /tmp/pytest-output.txt
+              echo '```'
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
 
       - name: Run tests with coverage
         run: |
+          set -o pipefail
           pytest tests/ -m "not integration" \
             --cov=custom_components/llmvision \
             --cov-report=xml \
-            --cov-report=term
+            --cov-report=term 2>&1 | tee /tmp/coverage-output.txt || {
+            grep -E "^(FAILED|ERROR) " /tmp/coverage-output.txt | sed 's/^/::error::/' || true
+            tail -n 60 /tmp/coverage-output.txt >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
 
       # - name: Upload coverage to Codecov
       #   uses: codecov/codecov-action@v4
