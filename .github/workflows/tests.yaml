@@ -35,11 +35,12 @@ jobs:
       - name: Run unit tests
         run: |
           set -o pipefail
-          pytest tests/ -v -m "not integration" --tb=short 2>&1 | tee /tmp/pytest-output.txt || {
+          pytest tests/ -v -m "not integration" --tb=long 2>&1 | tee /tmp/pytest-output.txt || {
             echo "::group::Failed tests"
             grep -E "^(FAILED|ERROR) " /tmp/pytest-output.txt || true
             echo "::endgroup::"
             grep -E "^(FAILED|ERROR) " /tmp/pytest-output.txt | sed 's/^/::error::/' || true
+            sed -n '/=* ERRORS =*/,$p' /tmp/pytest-output.txt | head -45 | sed 's/^/::error::TB: /' || true
             {
               echo "### ❌ Unit test failures"
               echo '```'
