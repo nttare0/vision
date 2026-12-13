@@ -1,0 +1,31 @@
+"""Typed contracts for the Vision platform.
+
+Framework-independent by design: this package must never import
+``homeassistant`` or any web framework (enforced by tests).
+"""
+
+from .analysis import AnalysisRequest, AnalysisResult, Source, SourceType
+from .detections import BoundingBox, Detection, Track
+from .events import Event, Provenance, Severity
+from .jobs import AnalysisJob, JobStatus
+from .media import Frame, MediaReference
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "AnalysisJob",
+    "AnalysisRequest",
+    "AnalysisResult",
+    "BoundingBox",
+    "Detection",
+    "Event",
+    "Frame",
+    "JobStatus",
+    "MediaReference",
+    "Provenance",
+    "Severity",
+    "Source",
+    "SourceType",
+    "Track",
+    "__version__",
+]
