@@ -1,1 +1,102 @@
-# vision
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./logos/dark_logo@2x.png">
+    <img alt="Vision — LLM Vision logo" src="./logos/logo@2x.png" width="512">
+  </picture>
+</p>
+
+<p align="center">
+  <b>Visual intelligence for your home.</b><br>
+  Let Home Assistant see — analyze cameras, video clips, live streams and sensor data with AI vision models.
+</p>
+
+<p align="center">
+  <a href="https://github.com/nttare0/vision/actions/workflows/tests.yaml"><img src="https://github.com/nttare0/vision/actions/workflows/tests.yaml/badge.svg" alt="Tests"></a>
+  <a href="https://github.com/nttare0/vision/actions/workflows/validate.yaml"><img src="https://github.com/nttare0/vision/actions/workflows/validate.yaml/badge.svg" alt="Validate"></a>
+  <img alt="Version" src="https://img.shields.io/badge/version-1.7.1-blue">
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache%202.0-green.svg"></a>
+</p>
+
+---
+
+## About
+
+**Vision** (LLM Vision) is a Home Assistant custom integration that sends images, video frames, live stream snapshots and sensor data to large language / vision-language models and returns descriptions, answers and structured JSON — so your automations can react to *what is actually happening*.
+
+It is the engine behind use cases like:
+
+- 📷 "Describe what the camera sees" notifications
+- 🎥 Summaries of motion clips and recorded events
+- ❓ Natural-language questions about sensor/entity data
+- 📅 A timeline of analyzed events, exposed as a calendar
+
+## Features
+
+- **Six services** — image, video, stream and data analysis, plus timeline event create/query
+- **Many providers** — OpenAI, Azure OpenAI, Anthropic, Google Gemini, Groq, Ollama, LocalAI, AWS Bedrock and custom OpenAI-compatible endpoints, with fallback provider support
+- **Reference context** — supply reference images and descriptions so the model keeps context across calls
+- **Timeline & calendar** — store events with snapshots, query them, and view them as a Home Assistant calendar
+- **Structured output** — request schema-validated JSON from capable models
+- **Fully UI-configured** — no YAML required (config flow)
+
+## Installation
+
+### HACS (recommended)
+
+1. HACS → Integrations → ⋮ → **Custom repositories**
+2. Repository: `https://github.com/nttare0/vision`, category **Integration**
+3. Install **LLM Vision**, restart Home Assistant
+
+### Manual
+
+Copy `custom_components/llmvision/` into your Home Assistant `config/custom_components/` directory and restart.
+
+## Services
+
+| Service | Purpose |
+|---|---|
+| `llmvision.image_analyzer` | Analyze an image or camera snapshot |
+| `llmvision.video_analyzer` | Analyze a video file (frame sampling) |
+| `llmvision.stream_analyzer` | Analyze a live stream window |
+| `llmvision.data_analyzer` | Answer questions about sensor / entity data |
+| `llmvision.create_event` | Write an event into the timeline |
+| `llmvision.get_events` | Read timeline events back |
+
+Full input schemas: [`custom_components/llmvision/services.yaml`](custom_components/llmvision/services.yaml).
+
+## Quick example
+
+```yaml
+service: llmvision.image_analyzer
+data:
+  provider: openai
+  model: gpt-4o-mini
+  message: "Describe what this person is doing."
+  image_entity: camera.front_door
+```
+
+## Configuration
+
+Add the integration via **Settings → Devices & Services → Add Integration → LLM Vision**, choose your provider, and enter your API key. Each provider supports its own default model, temperature and related options; a fallback provider can be configured for outages.
+
+## Development & testing
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-test.txt
+pytest tests/ -v
+```
+
+See [`README_TESTING.md`](README_TESTING.md) for the full testing guide.
+
+## Project documentation
+
+- 📖 [中文文档 (README.zh-CN)](README.zh-CN.md)
+- 🗺️ [项目导读 (PROJECT_GUIDE.zh-CN)](PROJECT_GUIDE.zh-CN.md)
+- 🧪 [Testing guide](README_TESTING.md)
+- 🏗️ [`docs/`](docs/) — platform technical blueprint & open-source tooling research
+- 🔵 [HA Community discussion](https://community.home-assistant.io/t/llm-vision-let-home-assistant-see/729241)
+
+## License & attribution
+
+Licensed under the [Apache License 2.0](LICENSE). This project is a fork of [valentinfrlch/ha-llmvision](https://github.com/valentinfrlch/ha-llmvision) — see [NOTICE](NOTICE) for original copyright terms, which are preserved.
