@@ -1,5 +1,7 @@
-"""Provider layer: protocol, errors, capabilities, factory, router, mock."""
+"""Provider layer: protocol, errors, capabilities, factory, router, adapters."""
 
+from ._http import HttpxTransport, Transport, TransportResult, map_status
+from .anthropic import AnthropicAdapter
 from .capabilities import ProviderCapabilities, ensure_supported
 from .errors import (
     AuthenticationError,
@@ -13,6 +15,7 @@ from .errors import (
 )
 from .factory import ProviderFactory
 from .mock import MockProvider
+from .openai import OpenAIAdapter
 from .protocol import (
     ContentPart,
     ProviderRequest,
@@ -23,10 +26,13 @@ from .protocol import (
 from .router import ProviderRouter
 
 __all__ = [
+    "AnthropicAdapter",
     "AuthenticationError",
     "ContentPart",
+    "HttpxTransport",
     "InvalidResponseError",
     "MockProvider",
+    "OpenAIAdapter",
     "ProviderCapabilities",
     "ProviderError",
     "ProviderFactory",
@@ -37,8 +43,11 @@ __all__ = [
     "RateLimitError",
     "ServerError",
     "TokenUsage",
+    "Transport",
+    "TransportResult",
     "UnsupportedFeatureError",
     "VisionProvider",
     "ensure_supported",
+    "map_status",
     "redact",
 ]
