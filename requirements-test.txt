@@ -1,3 +1,6 @@
+# Platform contracts (packages/vision-contracts)
+pydantic>=2.6,<3
+
 # Testing Framework
 pytest==8.4.2
 pytest-asyncio==1.2.0
