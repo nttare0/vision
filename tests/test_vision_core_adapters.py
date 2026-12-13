@@ -167,7 +167,7 @@ class TestOpenAIParse:
 
 
 class TestOpenAIAnalyze:
-    def test_happy_path(self):
+    async def test_happy_path(self):
         transport = FakeTransport(
             result=TransportResult(
                 status=200,
@@ -178,9 +178,7 @@ class TestOpenAIAnalyze:
             )
         )
         adapter = OpenAIAdapter(api_key=API_KEY, model="gpt-test", transport=transport)
-        import asyncio
-
-        resp = asyncio.run(adapter.analyze(_request()))
+        resp = await adapter.analyze(_request())
         assert resp.text == "a person"
         assert resp.provider == "openai"
         url, headers, payload, timeout = transport.calls[0]
@@ -200,38 +198,32 @@ class TestOpenAIAnalyze:
             (400, InvalidResponseError, False),
         ],
     )
-    def test_status_mapping(self, status, error_cls, retryable):
+    async def test_status_mapping(self, status, error_cls, retryable):
         transport = FakeTransport(
             result=TransportResult(status=status, body={"error": "nope"})
         )
         adapter = OpenAIAdapter(api_key=API_KEY, model="m", transport=transport)
-        import asyncio
-
         with pytest.raises(error_cls) as exc:
-            asyncio.run(adapter.analyze(_request()))
+            await adapter.analyze(_request())
         assert exc.value.retryable is retryable
         assert exc.value.status_code == status
         assert exc.value.provider == "openai"
 
-    def test_timeout_maps_to_retryable_timeout_error(self):
+    async def test_timeout_maps_to_retryable_timeout_error(self):
         transport = FakeTransport(error=TimeoutError())
         adapter = OpenAIAdapter(api_key=API_KEY, model="m", transport=transport)
-        import asyncio
-
         with pytest.raises(ProviderTimeoutError) as exc:
-            asyncio.run(adapter.analyze(_request()))
+            await adapter.analyze(_request())
         assert exc.value.retryable is True
 
-    def test_connection_failure_maps_to_server_error(self):
+    async def test_connection_failure_maps_to_server_error(self):
         transport = FakeTransport(error=OSError("connection refused"))
         adapter = OpenAIAdapter(api_key=API_KEY, model="m", transport=transport)
-        import asyncio
-
         with pytest.raises(ServerError) as exc:
-            asyncio.run(adapter.analyze(_request()))
+            await adapter.analyze(_request())
         assert exc.value.retryable is True
 
-    def test_capability_check_precedes_transport(self):
+    async def test_capability_check_precedes_transport(self):
         transport = FakeTransport()
         adapter = OpenAIAdapter(
             api_key=API_KEY,
@@ -246,23 +238,19 @@ class TestOpenAIAnalyze:
                 ContentPart.from_image_b64("aW1hZ2U="),
             ]
         )
-        import asyncio
-
         with pytest.raises(UnsupportedFeatureError):
-            asyncio.run(adapter.analyze(request))
+            await adapter.analyze(request)
         assert transport.calls == []
 
-    def test_secret_never_in_error_message(self):
+    async def test_secret_never_in_error_message(self):
         transport = FakeTransport(
             result=TransportResult(
                 status=401, body={"detail": f"bad key {API_KEY}"}
             )
         )
         adapter = OpenAIAdapter(api_key=API_KEY, model="m", transport=transport)
-        import asyncio
-
         with pytest.raises(AuthenticationError) as exc:
-            asyncio.run(adapter.analyze(_request()))
+            await adapter.analyze(_request())
         assert API_KEY not in str(exc.value)
         assert "***REDACTED***" in str(exc.value)
 
@@ -349,7 +337,7 @@ class TestAnthropicParse:
 
 
 class TestAnthropicAnalyze:
-    def test_happy_path(self):
+    async def test_happy_path(self):
         transport = FakeTransport(
             result=TransportResult(
                 status=200,
@@ -362,24 +350,20 @@ class TestAnthropicAnalyze:
         adapter = AnthropicAdapter(
             api_key="sk-ant-test", model="claude-test", transport=transport
         )
-        import asyncio
-
-        resp = asyncio.run(adapter.analyze(_request()))
+        resp = await adapter.analyze(_request())
         assert resp.text == "a bicycle"
         assert resp.provider == "anthropic"
         url, headers, _, _ = transport.calls[0]
         assert url == "https://api.anthropic.com/v1/messages"
         assert headers["x-api-key"] == "sk-ant-test"
 
-    def test_rate_limit_is_retryable(self):
+    async def test_rate_limit_is_retryable(self):
         transport = FakeTransport(result=TransportResult(status=429, body="slow down"))
         adapter = AnthropicAdapter(
             api_key="sk-ant-test", model="m", transport=transport
         )
-        import asyncio
-
         with pytest.raises(RateLimitError) as exc:
-            asyncio.run(adapter.analyze(_request()))
+            await adapter.analyze(_request())
         assert exc.value.retryable is True
 
 
@@ -396,7 +380,7 @@ class TestTransportContract:
     def test_default_transport_is_httpx(self):
         assert isinstance(HttpxTransport(), HttpxTransport)
 
-    def test_factory_registers_adapters(self):
+    async def test_factory_registers_adapters(self):
         ProviderFactory.clear()
         try:
             ProviderFactory.register(
@@ -415,9 +399,7 @@ class TestTransportContract:
             provider = ProviderFactory.create("openai")
             assert isinstance(provider, OpenAIAdapter)
 
-            import asyncio
-
-            resp = asyncio.run(provider.analyze(_request()))
+            resp = await provider.analyze(_request())
             assert resp.text == "ok"
             with pytest.raises(ValueError):
                 ProviderFactory.create("does-not-exist")
