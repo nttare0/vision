@@ -11,28 +11,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from PIL import Image, ImageChops, ImageStat
-from pydantic import BaseModel, Field, model_validator
-from vision_contracts import Event, Provenance, Severity
+from PIL import Image
+from vision_contracts import Event, Provenance, Region, Severity
+from vision_core import region_mean_diff
 
 __all__ = ["ShelfChange", "ShelfChangeDetector", "ShelfRegion", "RegionScore"]
 
 
-class ShelfRegion(BaseModel):
+class ShelfRegion(Region):
     """Normalized rectangle (0..1) of shelf to compare."""
-
-    x: float = Field(ge=0.0, le=1.0)
-    y: float = Field(ge=0.0, le=1.0)
-    width: float = Field(gt=0.0, le=1.0)
-    height: float = Field(gt=0.0, le=1.0)
-
-    model_config = {"frozen": True}
-
-    @model_validator(mode="after")
-    def _fits_frame(self) -> "ShelfRegion":
-        if self.x + self.width > 1.0 or self.y + self.height > 1.0:
-            raise ValueError("shelf region must fit inside the frame")
-        return self
 
 
 @dataclass(frozen=True)
@@ -88,18 +75,9 @@ class ShelfChangeDetector:
 
     def check(self, reference: Image.Image, current: Image.Image) -> ShelfChange:
         """Score the current frame against the reference."""
-        ref = reference.convert("L").resize(self._size)
-        cur = current.convert("L").resize(self._size)
-        width, height = self._size
         scores: list[RegionScore] = []
         for region in self._regions:
-            left = min(int(region.x * width), width - 1)
-            upper = min(int(region.y * height), height - 1)
-            right = min(max(int((region.x + region.width) * width), left + 1), width)
-            lower = min(max(int((region.y + region.height) * height), upper + 1), height)
-            box = (left, upper, right, lower)
-            diff = ImageChops.difference(ref.crop(box), cur.crop(box))
-            score = ImageStat.Stat(diff).mean[0] / 255.0
+            score = region_mean_diff(reference, current, region=region, size=self._size)
             scores.append(RegionScore(region=region, score=round(score, 6)))
         overall = max((s.score for s in scores), default=0.0)
         return ShelfChange(
