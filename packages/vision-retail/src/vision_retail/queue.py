@@ -10,32 +10,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from pydantic import BaseModel, Field, model_validator
-from vision_contracts import Detection, Event, Provenance, Severity
+from vision_contracts import Detection, Event, Provenance, Region, Severity
 from vision_core import CentroidTracker, ObjectTracker
 
 __all__ = ["QueueEstimator", "QueueRegion", "QueueSnapshot"]
 
 
-class QueueRegion(BaseModel):
+class QueueRegion(Region):
     """Normalized rectangle (0..1) marking the queue area."""
-
-    x: float = Field(ge=0.0, le=1.0)
-    y: float = Field(ge=0.0, le=1.0)
-    width: float = Field(gt=0.0, le=1.0)
-    height: float = Field(gt=0.0, le=1.0)
-
-    model_config = {"frozen": True}
-
-    @model_validator(mode="after")
-    def _fits_frame(self) -> "QueueRegion":
-        if self.x + self.width > 1.0 or self.y + self.height > 1.0:
-            raise ValueError("queue region must fit inside the frame")
-        return self
-
-    def contains(self, point: tuple[float, float]) -> bool:
-        px, py = point
-        return self.x <= px <= self.x + self.width and self.y <= py <= self.y + self.height
 
 
 @dataclass(frozen=True)

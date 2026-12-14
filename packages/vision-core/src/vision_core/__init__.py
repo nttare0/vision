@@ -2,6 +2,7 @@
 
 __version__ = "0.1.0"
 
+from .imaging import region_mean_diff
 from .lines import CountingLine, crossing_direction
 from .pipeline import VisionEngine
 from .providers import (
@@ -38,6 +39,7 @@ __all__ = [
     "__version__",
     "crossing_direction",
     "error_category",
+    "region_mean_diff",
     "event_from_result",
     "retry_delay_seconds",
 ]
