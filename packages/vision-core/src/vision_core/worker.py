@@ -1,0 +1,174 @@
+"""Background analysis worker: jobs in, engine run, events out.
+
+Completes the blueprint's storage/jobs acceptance chain without any
+framework: submit a job (idempotent), claim it, run the engine, persist
+a normalized event, and retry transient failures with bounded attempts.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Callable
+
+from vision_contracts import AnalysisJob, AnalysisRequest, AnalysisResult, Event, JobStatus
+
+from .media import MediaError, decode_image
+from .pipeline import VisionEngine
+from .providers.errors import (
+    AuthenticationError,
+    InvalidResponseError,
+    ProviderError,
+    ProviderTimeoutError,
+    RateLimitError,
+    ServerError,
+    UnsupportedFeatureError,
+)
+from .providers.protocol import ContentPart
+from .storage.repository import EventRepository, JobStore, MediaStorage
+
+
+def retry_delay_seconds(
+    attempt: int,
+    *,
+    base: float = 1.0,
+    cap: float = 30.0,
+    jitter: float = 0.1,
+    rand: Callable[[], float] = random.random,
+) -> float:
+    """Exponential backoff with proportional jitter (blueprint: retries).
+
+    ``attempt`` is 1-based; the delay grows base, 2*base, 4*base ... capped
+    at ``cap``, with ±``jitter`` fractional spread to avoid thundering herds.
+    """
+    if attempt < 1:
+        raise ValueError("attempt must be >= 1")
+    if not 0.0 <= jitter <= 1.0:
+        raise ValueError("jitter must be within [0, 1]")
+    delay = min(cap, base * (2 ** (attempt - 1)))
+    spread = delay * jitter
+    return max(0.0, delay - spread + 2.0 * spread * rand())
+
+
+def error_category(exc: Exception) -> str:
+    """Map an exception onto the stored ``error_category`` vocabulary."""
+    if isinstance(exc, AuthenticationError):
+        return "authentication"
+    if isinstance(exc, RateLimitError):
+        return "rate_limit"
+    if isinstance(exc, ProviderTimeoutError):
+        return "timeout"
+    if isinstance(exc, ServerError):
+        return "server"
+    if isinstance(exc, InvalidResponseError):
+        return "invalid_response"
+    if isinstance(exc, UnsupportedFeatureError):
+        return "unsupported"
+    if isinstance(exc, (MediaError, ValueError, KeyError, TypeError)):
+        return "invalid_request"
+    if isinstance(exc, ProviderError):
+        return "provider"
+    return "internal"
+
+
+class AnalysisWorker:
+    """Executes queued analysis jobs against the engine and stores events."""
+
+    def __init__(
+        self,
+        *,
+        engine: VisionEngine,
+        jobs: JobStore,
+        events: EventRepository,
+        media: MediaStorage | None = None,
+        max_attempts: int = 3,
+    ) -> None:
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be >= 1")
+        self._engine = engine
+        self._jobs = jobs
+        self._events = events
+        self._media = media
+        self._max_attempts = max_attempts
+
+    async def submit(
+        self, request: AnalysisRequest, *, idempotency_key: str | None = None
+    ) -> AnalysisJob:
+        """Enqueue a job for the request; repeat submits return the stored job."""
+        job = AnalysisJob(
+            source_id=request.source_id,
+            task=request.task,
+            idempotency_key=idempotency_key or request.request_id,
+            payload=request.model_dump(mode="json"),
+        )
+        return await self._jobs.submit(job)
+
+    async def run_once(self) -> AnalysisJob | None:
+        """Claim and execute one job; None when the queue is empty."""
+        job = await self._jobs.claim_next()
+        if job is None:
+            return None
+        return await self._execute(job)
+
+    async def drain(self, *, max_jobs: int = 100) -> list[AnalysisJob]:
+        """Execute jobs until the queue is empty (or ``max_jobs`` reached)."""
+        done: list[AnalysisJob] = []
+        for _ in range(max_jobs):
+            job = await self.run_once()
+            if job is None:
+                break
+            done.append(job)
+        return done
+
+    async def _execute(self, job: AnalysisJob) -> AnalysisJob:
+        try:
+            if not job.payload:
+                raise ValueError("job has no payload")
+            request = AnalysisRequest(**job.payload)
+            parts = await self._load_parts(request)
+            result = await self._engine.analyze(request, parts)
+            await self._events.add(self._to_event(request, result))
+            job.transition(JobStatus.SUCCEEDED)
+        except Exception as exc:  # noqa: BLE001 - normalized into job state
+            job.error_category = error_category(exc)
+            retryable = (
+                exc.retryable
+                if isinstance(exc, ProviderError)
+                else not isinstance(exc, (MediaError, ValueError, KeyError, TypeError))
+            )
+            if retryable and job.attempts < self._max_attempts:
+                job.transition(JobStatus.QUEUED)  # release for retry
+            else:
+                job.transition(JobStatus.FAILED)  # dead-letter
+        await self._jobs.update(job)
+        return job
+
+    async def _load_parts(self, request: AnalysisRequest) -> list[ContentPart]:
+        parts: list[ContentPart] = []
+        if request.prompt:
+            parts.append(ContentPart.from_text(request.prompt))
+        for uri in request.media:
+            if not uri.startswith("asset://"):
+                raise MediaError(f"unsupported media uri: {uri}")
+            if self._media is None:
+                raise MediaError("media storage not configured")
+            decoded = decode_image(await self._media.get(uri))
+            parts.append(
+                ContentPart.from_image_b64(
+                    decoded.to_b64(), mime_type=decoded.content_type
+                )
+            )
+        return parts
+
+    @staticmethod
+    def _to_event(request: AnalysisRequest, result: AnalysisResult) -> Event:
+        # Deterministic event id: replaying the same request overwrites the
+        # same row instead of duplicating the event.
+        return Event(
+            event_id=request.request_id,
+            source_id=request.source_id,
+            domain=request.domain,
+            event_type=request.task,
+            summary=result.text or "",
+            asset_refs=list(request.media),
+            provenance=result.provenance,
+        )

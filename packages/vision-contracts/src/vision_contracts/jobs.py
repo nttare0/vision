@@ -34,6 +34,7 @@ class AnalysisJob(BaseModel):
     attempts: int = Field(default=0, ge=0)
     idempotency_key: str | None = None
     error_category: str | None = None
+    payload: dict | None = None  # serialized input (e.g. AnalysisRequest) for workers
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
 
