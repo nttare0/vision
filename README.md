@@ -95,6 +95,7 @@ See [`README_TESTING.md`](README_TESTING.md) for the full testing guide.
 - 🗺️ [项目导读 (PROJECT_GUIDE.zh-CN)](PROJECT_GUIDE.zh-CN.md)
 - 🧪 [Testing guide](README_TESTING.md)
 - 🏗️ [`docs/`](docs/) — platform technical blueprint & open-source tooling research
+- ⚙️ [Operations guide](docs/operations.md) — install, run, upgrade, back up & troubleshoot
 - 🔵 [HA Community discussion](https://community.home-assistant.io/t/llm-vision-let-home-assistant-see/729241)
 
 ## License & attribution

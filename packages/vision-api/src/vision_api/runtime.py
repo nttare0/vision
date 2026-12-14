@@ -1,0 +1,185 @@
+"""Composition root: wire the platform from environment variables.
+
+One image, two roles (blueprint §9.3 local-only deployment):
+
+- ``python -m vision_api serve``  → the FastAPI application (uvicorn)
+- ``python -m vision_api worker`` → the analysis worker loop
+
+Both roles share one data directory (SQLite + media) via the same stores;
+cross-process access is coordinated by SQLite's own locking and the
+worker's atomic ``claim_next``.
+
+Environment:
+
+- ``VISION_API_TOKEN``      required for ``serve`` — no unauthenticated start
+- ``VISION_DATA_DIR``       default ``./data``
+- ``VISION_PROVIDER``       ``mock`` (default) | ``openai`` | ``anthropic``
+- ``VISION_API_KEY``        provider key (not needed for ``mock``)
+- ``VISION_MODEL``          default per provider
+- ``VISION_BASE_URL``       OpenAI-compatible endpoint override
+- ``VISION_RATE_LIMIT``     requests/window; empty/0 disables (default 120)
+- ``VISION_RATE_WINDOW``    window seconds (default 60)
+- ``VISION_WORKER_POLL``    idle poll seconds (default 0.5)
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+from pathlib import Path
+from typing import Any, Mapping
+
+from vision_core import AnalysisWorker, VisionEngine
+from vision_core.providers import (
+    AnthropicAdapter,
+    MockProvider,
+    OpenAIAdapter,
+    ProviderRouter,
+)
+from vision_core.storage import (
+    LocalMediaStorage,
+    SqliteAuditRepository,
+    SqliteEventRepository,
+    SqliteJobStore,
+)
+
+__all__ = [
+    "build_app_from_env",
+    "build_worker_from_env",
+    "main",
+    "worker_loop",
+]
+
+_DEFAULT_MODELS = {"mock": "mock-1", "openai": "gpt-4o-mini", "anthropic": "claude-haiku-4-5"}
+
+
+def _env(env: Mapping[str, str] | None) -> Mapping[str, str]:
+    return os.environ if env is None else env
+
+
+def _data_dir(env: Mapping[str, str]) -> Path:
+    directory = Path(env.get("VISION_DATA_DIR", "./data"))
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def _build_engine(env: Mapping[str, str]) -> VisionEngine:
+    provider = env.get("VISION_PROVIDER", "mock").strip().lower()
+    model = env.get("VISION_MODEL") or _DEFAULT_MODELS.get(provider, "mock-1")
+    if provider == "mock":
+        adapter = MockProvider()
+    elif provider == "openai":
+        adapter = OpenAIAdapter(
+            api_key=env.get("VISION_API_KEY", ""),
+            model=model,
+            **(
+                {"base_url": env["VISION_BASE_URL"]}
+                if env.get("VISION_BASE_URL")
+                else {}
+            ),
+        )
+    elif provider == "anthropic":
+        adapter = AnthropicAdapter(
+            api_key=env.get("VISION_API_KEY", ""),
+            model=model,
+        )
+    else:
+        raise ValueError(
+            f"unknown VISION_PROVIDER {provider!r} (expected mock|openai|anthropic)"
+        )
+    return VisionEngine(ProviderRouter(adapter), default_model=model)
+
+
+def _build_stores(env: Mapping[str, str]):
+    directory = _data_dir(env)
+    jobs = SqliteJobStore(directory / "jobs.db")
+    events = SqliteEventRepository(directory / "events.db")
+    audit = SqliteAuditRepository(directory / "audit.db")
+    media = LocalMediaStorage(directory / "media")
+    return jobs, events, audit, media
+
+
+def build_worker_from_env(env: Mapping[str, str] | None = None) -> AnalysisWorker:
+    """Wire the analysis worker (shared data directory with the API)."""
+    resolved = _env(env)
+    jobs, events, _audit, media = _build_stores(resolved)
+    return AnalysisWorker(
+        engine=_build_engine(resolved),
+        jobs=jobs,
+        events=events,
+        media=media,
+    )
+
+
+def build_app_from_env(env: Mapping[str, str] | None = None):
+    """Wire the FastAPI application; refuses to start without a token."""
+    from .app import create_app  # local import keeps worker-only setups light
+
+    resolved = _env(env)
+    token = resolved.get("VISION_API_TOKEN", "")
+    if not token:
+        raise ValueError(
+            "VISION_API_TOKEN is required — refusing to start an unauthenticated API"
+        )
+    jobs, events, audit, _media = _build_stores(resolved)
+
+    rate_raw = resolved.get("VISION_RATE_LIMIT", "120")
+    rate_limit = int(rate_raw) if rate_raw.strip() not in ("", "0") else None
+    rate_window = float(resolved.get("VISION_RATE_WINDOW", "60") or 60)
+
+    return create_app(
+        worker=build_worker_from_env(resolved),
+        jobs=jobs,
+        events=events,
+        api_token=token,
+        audit=audit,
+        rate_limit=rate_limit,
+        rate_window=rate_window,
+    )
+
+
+async def worker_loop(
+    worker: AnalysisWorker,
+    *,
+    poll_interval: float = 0.5,
+    stop: asyncio.Event | None = None,
+    max_iterations: int | None = None,
+) -> int:
+    """Run jobs until stopped; returns how many were executed."""
+    processed = 0
+    iterations = 0
+    while stop is None or not stop.is_set():
+        job = await worker.run_once()
+        if job is not None:
+            processed += 1
+        iterations += 1
+        if max_iterations is not None and iterations >= max_iterations:
+            break
+        if job is None:
+            await asyncio.sleep(poll_interval)
+    return processed
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="vision_api")
+    parser.add_argument(
+        "role", choices=("serve", "worker"), help="HTTP API or analysis worker"
+    )
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args(argv)
+
+    if args.role == "serve":
+        import uvicorn
+
+        uvicorn.run(build_app_from_env(), host=args.host, port=args.port)
+        return
+
+    worker = build_worker_from_env()
+    poll = float(os.environ.get("VISION_WORKER_POLL", "0.5") or 0.5)
+    asyncio.run(worker_loop(worker, poll_interval=poll))
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()
