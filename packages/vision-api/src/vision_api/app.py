@@ -7,6 +7,7 @@ Implements the core of blueprint §8 (API design):
 - ``GET  /api/v1/analysis-jobs/{job_id}`` → job status/result
 - ``GET  /api/v1/events`` → event search with filters and cursor pagination
 - ``GET  /api/v1/events/{event_id}`` → single event
+- ``POST /api/v1/events`` → edge sync ingest, idempotent by event ID
 
 Every route requires a bearer token; rejected requests are audited. OpenAPI
 docs are served at ``/docs`` and ``/openapi.json``.
@@ -96,6 +97,13 @@ class EventView(BaseModel):
 class EventPage(BaseModel):
     events: list[EventView]
     next_cursor: str | None = None
+
+
+class EventIngestAccepted(BaseModel):
+    """Response of ``POST /api/v1/events`` — edge sync ingest."""
+
+    event_id: str
+    duplicate: bool
 
 
 # --------------------------------------------------------------------------- #
@@ -262,5 +270,24 @@ def create_app(
         if event is None:
             raise HTTPException(status_code=404, detail="event not found")
         return EventView.model_validate(event.model_dump())
+
+    @app.post(
+        "/api/v1/events",
+        status_code=status.HTTP_202_ACCEPTED,
+        response_model=EventIngestAccepted,
+        tags=["events"],
+    )
+    async def ingest_event(
+        body: Event, _auth: None = Depends(auth)
+    ) -> EventIngestAccepted:
+        """Accept events from edge sync — idempotent by ``event_id``.
+
+        A record already stored (previous sync attempt) is reported as a
+        duplicate and not stored again: re-syncing never duplicates events.
+        """
+        if await events.get(body.event_id) is not None:
+            return EventIngestAccepted(event_id=body.event_id, duplicate=True)
+        await events.add(body)
+        return EventIngestAccepted(event_id=body.event_id, duplicate=False)
 
     return app
