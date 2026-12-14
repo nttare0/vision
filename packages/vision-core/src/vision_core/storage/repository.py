@@ -12,7 +12,7 @@ from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
-from vision_contracts import AnalysisJob, Event, JobStatus
+from vision_contracts import AnalysisJob, AuditLog, Event, JobStatus
 
 
 class EventFilter(BaseModel):
@@ -58,6 +58,21 @@ class JobStore(Protocol):
     async def requeue_stale(self, before: datetime) -> int: ...
 
     async def list(self, status: JobStatus | str | None = None) -> list[AnalysisJob]: ...
+
+    async def count(self, status: JobStatus | str | None = None) -> int:
+        """Queue metrics for health/monitoring (blueprint: queue depth)."""
+        ...
+
+
+@runtime_checkable
+class AuditRepository(Protocol):
+    """Durable audit trail for security and administrative actions."""
+
+    async def append(self, record: AuditLog) -> None: ...
+
+    async def list(
+        self, *, action: str | None = None, limit: int = 100
+    ) -> list[AuditLog]: ...
 
 
 @runtime_checkable
