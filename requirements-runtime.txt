@@ -1,0 +1,9 @@
+# Runtime dependencies for the platform API/worker image.
+# Local packages (vision-*) are installed separately with --no-deps —
+# they are not published to PyPI yet.
+pydantic>=2.6,<3
+fastapi>=0.115,<1
+uvicorn>=0.30
+httpx>=0.27
+pillow>=10.0
+numpy>=1.26
