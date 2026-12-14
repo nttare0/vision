@@ -1,4 +1,16 @@
 """Pytest configuration and fixtures for llmvision tests."""
+import sys
+from pathlib import Path
+
+# Make the platform packages importable before ANY test module (or the
+# custom_components import chain) runs — conftest loads first, so modules
+# like vision_core_bridge see a complete sys.path on their first import.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+for _pkg in ("vision-contracts", "vision-core", "vision-api", "vision-edge"):
+    _src = str(_REPO_ROOT / "packages" / _pkg / "src")
+    if _src not in sys.path:
+        sys.path.insert(0, _src)
+
 import pytest
 from unittest.mock import Mock, MagicMock, AsyncMock
 from homeassistant.config_entries import ConfigEntry
