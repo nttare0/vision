@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vision-industrial"
+version = "0.1.0"
+description = "Industrial domain module: PPE, restricted zones, equipment state, inspections (blueprint §6.5)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "vision-contracts>=0.1.0",
+    "vision-core>=0.1.0",
+    "pillow>=10.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vision_industrial"]
