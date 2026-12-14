@@ -1,6 +1,10 @@
 # Platform contracts (packages/vision-contracts)
 pydantic>=2.6,<3
 
+# Platform API (packages/vision-api)
+fastapi>=0.115,<1
+httpx>=0.27
+
 # Testing Framework
 pytest==8.4.2
 pytest-asyncio==1.2.0

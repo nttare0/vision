@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vision-api"
+version = "0.1.0"
+description = "FastAPI platform API: versioned HTTP surface over the vision platform"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = ["fastapi>=0.115", "vision-contracts>=0.1.0", "vision-core>=0.1.0"]
+
+[project.optional-dependencies]
+serve = ["uvicorn>=0.30"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vision_api"]
