@@ -6,7 +6,7 @@ from pathlib import Path
 # custom_components import chain) runs — conftest loads first, so modules
 # like vision_core_bridge see a complete sys.path on their first import.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-for _pkg in ("vision-contracts", "vision-core", "vision-api", "vision-edge"):
+for _pkg in ("vision-contracts", "vision-core", "vision-api", "vision-edge", "vision-traffic"):
     _src = str(_REPO_ROOT / "packages" / _pkg / "src")
     if _src not in sys.path:
         sys.path.insert(0, _src)
