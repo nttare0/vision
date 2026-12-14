@@ -293,6 +293,53 @@ class TestSearchEvents:
 
 
 # --------------------------------------------------------------------------- #
+# POST /api/v1/events — edge sync ingest (idempotent by event_id)
+# --------------------------------------------------------------------------- #
+def _event_payload(event_id: str = "evt-1", source_id: str = "cam_789") -> dict:
+    return Event(
+        event_id=event_id,
+        source_id=source_id,
+        domain="universal",
+        event_type="analysis.completed",
+        summary="ingested",
+        provenance=Provenance(pipeline_version="edge/0.1.0"),
+    ).model_dump(mode="json")
+
+
+class TestEventIngest:
+    async def test_ingest_returns_202_and_stores(self, env):
+        r = await env.client.post(
+            "/api/v1/events", json=_event_payload(), headers=_auth()
+        )
+        assert r.status_code == 202
+        assert r.json() == {"event_id": "evt-1", "duplicate": False}
+        listed = await env.client.get("/api/v1/events", headers=_auth())
+        assert [e["event_id"] for e in listed.json()["events"]] == ["evt-1"]
+
+    async def test_reingest_is_flagged_not_duplicated(self, env):
+        first = await env.client.post(
+            "/api/v1/events", json=_event_payload(), headers=_auth()
+        )
+        second = await env.client.post(
+            "/api/v1/events", json=_event_payload(), headers=_auth()
+        )
+        assert first.json()["duplicate"] is False
+        assert second.json() == {"event_id": "evt-1", "duplicate": True}
+        listed = await env.client.get("/api/v1/events", headers=_auth())
+        assert len(listed.json()["events"]) == 1
+
+    async def test_ingest_requires_auth(self, env):
+        r = await env.client.post("/api/v1/events", json=_event_payload())
+        assert r.status_code == 401
+
+    async def test_ingest_validation_error_is_422(self, env):
+        payload = _event_payload()
+        payload.pop("provenance")  # required by the event contract
+        r = await env.client.post("/api/v1/events", json=payload, headers=_auth())
+        assert r.status_code == 422
+
+
+# --------------------------------------------------------------------------- #
 # OpenAPI
 # --------------------------------------------------------------------------- #
 class TestOpenAPI:

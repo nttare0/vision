@@ -27,6 +27,24 @@ from .providers.protocol import ContentPart
 from .storage.repository import EventRepository, JobStore, MediaStorage
 
 
+def event_from_result(request: AnalysisRequest, result: AnalysisResult) -> Event:
+    """Normalize an engine result into the canonical event.
+
+    Deterministic event id: replaying the same request overwrites the same
+    row instead of duplicating the event — shared by the worker and the
+    edge agent so both produce identical events for identical inputs.
+    """
+    return Event(
+        event_id=request.request_id,
+        source_id=request.source_id,
+        domain=request.domain,
+        event_type=request.task,
+        summary=result.text or "",
+        asset_refs=list(request.media),
+        provenance=result.provenance,
+    )
+
+
 def retry_delay_seconds(
     attempt: int,
     *,
@@ -126,7 +144,7 @@ class AnalysisWorker:
             request = AnalysisRequest(**job.payload)
             parts = await self._load_parts(request)
             result = await self._engine.analyze(request, parts)
-            await self._events.add(self._to_event(request, result))
+            await self._events.add(event_from_result(request, result))
             job.transition(JobStatus.SUCCEEDED)
         except Exception as exc:  # noqa: BLE001 - normalized into job state
             job.error_category = error_category(exc)
@@ -159,16 +177,3 @@ class AnalysisWorker:
             )
         return parts
 
-    @staticmethod
-    def _to_event(request: AnalysisRequest, result: AnalysisResult) -> Event:
-        # Deterministic event id: replaying the same request overwrites the
-        # same row instead of duplicating the event.
-        return Event(
-            event_id=request.request_id,
-            source_id=request.source_id,
-            domain=request.domain,
-            event_type=request.task,
-            summary=result.text or "",
-            asset_refs=list(request.media),
-            provenance=result.provenance,
-        )

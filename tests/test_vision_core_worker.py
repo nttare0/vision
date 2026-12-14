@@ -33,7 +33,11 @@ from vision_core.storage import (  # noqa: E402
     SqliteEventRepository,
     SqliteJobStore,
 )
-from vision_core.worker import error_category, retry_delay_seconds  # noqa: E402
+from vision_core.worker import (  # noqa: E402
+    error_category,
+    event_from_result,
+    retry_delay_seconds,
+)
 
 UTC = timezone.utc
 
@@ -250,8 +254,8 @@ class TestIdempotencyAndRecovery:
             text="x",
             provenance=Provenance(pipeline_version="vision-core/0.1.0"),
         )
-        first = worker._to_event(request, result)
-        second = worker._to_event(request, result)
+        first = event_from_result(request, result)
+        second = event_from_result(request, result)
         assert first.event_id == request.request_id
         assert second.event_id == first.event_id
 
