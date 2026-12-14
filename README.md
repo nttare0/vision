@@ -100,4 +100,4 @@ See [`README_TESTING.md`](README_TESTING.md) for the full testing guide.
 
 ## License & attribution
 
-Licensed under the [Apache License 2.0](LICENSE). This project is a fork of [valentinfrlch/ha-llmvision](https://github.com/valentinfrlch/ha-llmvision) — see [NOTICE](NOTICE) for original copyright terms, which are preserved.
+Licensed under the [Apache License 2.0](LICENSE).
