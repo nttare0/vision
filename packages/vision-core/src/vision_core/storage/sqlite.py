@@ -14,7 +14,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from vision_contracts import AnalysisJob, Event, JobStatus, Severity
+from vision_contracts import AnalysisJob, AuditLog, Event, JobStatus, Severity
 
 from .repository import EventFilter
 
@@ -48,6 +48,16 @@ CREATE TABLE IF NOT EXISTS jobs (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status);
+CREATE TABLE IF NOT EXISTS audit_log (
+    audit_id TEXT PRIMARY KEY,
+    actor_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    resource TEXT NOT NULL,
+    detail TEXT,
+    occurred_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_occurred ON audit_log (occurred_at);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log (action);
 """
 
 _MIGRATIONS = (
@@ -72,7 +82,8 @@ class _SqliteBase:
     """Shared connection handling: one connection, lock-guarded."""
 
     def __init__(self, path: str | Path = ":memory:") -> None:
-        self._conn = sqlite3.connect(str(path), check_same_thread=False)
+        self._path = str(path)
+        self._conn = sqlite3.connect(self._path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.RLock()
         with self._lock, self._conn:
@@ -82,6 +93,38 @@ class _SqliteBase:
                     self._conn.execute(migration)
                 except sqlite3.OperationalError:
                     pass  # column already present
+
+    def backup_to(self, path: str | Path) -> Path:
+        """Consistent online backup via sqlite3's backup API (safe while running)."""
+        target = Path(path)
+        destination = sqlite3.connect(str(target))
+        try:
+            with self._lock:
+                self._conn.backup(destination)
+        finally:
+            destination.close()
+        return target
+
+    def restore_from(self, path: str | Path) -> None:
+        """Recovery: replace this database's content from a backup file.
+
+        File-backed stores rewrite the file atomically and rebind the live
+        connection; ``:memory:`` databases deserialize the image in place.
+        """
+        data = Path(path).read_bytes()
+        with self._lock:
+            if self._path == ":memory:":
+                self._conn.deserialize(data)
+                self._conn.commit()
+                return
+            import os  # local: keeps the module's import surface tight
+
+            temporary = Path(self._path + ".restore-tmp")
+            temporary.write_bytes(data)
+            os.replace(temporary, self._path)
+            self._conn.close()
+            self._conn = sqlite3.connect(self._path, check_same_thread=False)
+            self._conn.row_factory = sqlite3.Row
 
     def close(self) -> None:
         with self._lock:
@@ -326,6 +369,17 @@ class SqliteJobStore(_SqliteBase):
                 ).fetchall()
         return [self._to_job(row) for row in rows]
 
+    async def count(self, status: JobStatus | str | None = None) -> int:
+        with self._lock:
+            if status is None:
+                row = self._conn.execute("SELECT COUNT(*) AS n FROM jobs").fetchone()
+            else:
+                value = status.value if isinstance(status, JobStatus) else status
+                row = self._conn.execute(
+                    "SELECT COUNT(*) AS n FROM jobs WHERE status = ?", (value,)
+                ).fetchone()
+        return int(row["n"])
+
     @staticmethod
     def _to_job(row: sqlite3.Row) -> AnalysisJob:
         payload = row["payload"]
@@ -340,4 +394,54 @@ class SqliteJobStore(_SqliteBase):
             payload=json.loads(payload) if payload else None,
             created_at=_parse_dt(row["created_at"]),
             updated_at=_parse_dt(row["updated_at"]),
+        )
+
+
+class SqliteAuditRepository(_SqliteBase):
+    """Audit trail backed by SQLite (blueprint: AuditLog records)."""
+
+    async def append(self, record: AuditLog) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO audit_log "
+                "(audit_id, actor_id, action, resource, detail, occurred_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    record.audit_id,
+                    record.actor_id,
+                    record.action,
+                    record.resource,
+                    json.dumps(record.detail) if record.detail is not None else None,
+                    _iso(record.occurred_at),
+                ),
+            )
+
+    async def list(
+        self, *, action: str | None = None, limit: int = 100
+    ) -> list[AuditLog]:
+        with self._lock:
+            if action is None:
+                rows = self._conn.execute(
+                    "SELECT * FROM audit_log ORDER BY occurred_at DESC, audit_id "
+                    "LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM audit_log WHERE action = ? "
+                    "ORDER BY occurred_at DESC, audit_id LIMIT ?",
+                    (action, limit),
+                ).fetchall()
+        return [self._to_audit(row) for row in rows]
+
+    @staticmethod
+    def _to_audit(row: sqlite3.Row) -> AuditLog:
+        detail = row["detail"]
+        return AuditLog(
+            audit_id=row["audit_id"],
+            actor_id=row["actor_id"],
+            action=row["action"],
+            resource=row["resource"],
+            detail=json.loads(detail) if detail else None,
+            occurred_at=_parse_dt(row["occurred_at"]),
         )
