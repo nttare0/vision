@@ -66,6 +66,7 @@ from .const import (
     DEFAULT_TITLE_PROMPT,
     GLIMPSE_V1_INSTRUCTIONS,
 )
+from . import vision_core_bridge as core_bridge
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -204,8 +205,24 @@ class Request:
             raise ServiceValidationError("invalid_provider")
 
         try:
-            # Make call to provider
-            response_text = await provider_instance.vision_request(call)
+            # Blueprint Phase 7: Vision Core serves mapped providers; the
+            # legacy provider stays as fallback (unsupported provider, missing
+            # packaged core, or any core failure) so automations never regress.
+            try:
+                response_text = await core_bridge.vision_request(
+                    hass=self.hass,
+                    provider_name=provider_name,
+                    config=config,
+                    call=call,
+                    model=call.model,
+                )
+            except Exception as core_exc:
+                _LOGGER.warning(
+                    "vision core path unavailable for %s (%s); using legacy provider",
+                    provider_name,
+                    core_exc,
+                )
+                response_text = await provider_instance.vision_request(call)
         except Exception as e:
             _LOGGER.error(f"Provider {provider_name} failed: {e}")
             # Try fallback if configured and not already tried
@@ -264,7 +281,20 @@ class Request:
                     + "Create a title for this text: "
                     + response_text
                 )
-                gen_title = await provider_instance.title_request(call)
+                try:
+                    gen_title = await core_bridge.title_request(
+                        hass=self.hass,
+                        provider_name=provider_name,
+                        config=config,
+                        call=call,
+                        model=call.model,
+                    )
+                except Exception as core_exc:
+                    _LOGGER.warning(
+                        "vision core title path unavailable (%s); using legacy",
+                        core_exc,
+                    )
+                    gen_title = await provider_instance.title_request(call)
         except Exception as e:
             _LOGGER.error(f"Provider {provider_name} failed to generate title: {e}")
             # Try fallback if configured and not already tried
@@ -287,10 +317,10 @@ class Request:
         result["response_text"] = response_text
 
         # Handle structured response if requested
-        if (
-            call.response_format == "json"
-            and provider_instance.supports_structured_output()
-        ):
+        structured_supported = core_bridge.supports_structured(provider_name, config)
+        if structured_supported is None:
+            structured_supported = provider_instance.supports_structured_output()
+        if call.response_format == "json" and structured_supported:
             try:
                 result["structured_response"] = json.loads(response_text)
             except json.JSONDecodeError:
