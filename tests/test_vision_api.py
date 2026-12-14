@@ -1,0 +1,306 @@
+"""Tests for the vision-api FastAPI application (blueprint §8)."""
+
+import logging
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+API_SRC = REPO_ROOT / "packages" / "vision-api" / "src"
+CORE_SRC = REPO_ROOT / "packages" / "vision-core" / "src"
+CONTRACTS_SRC = REPO_ROOT / "packages" / "vision-contracts" / "src"
+for p in (str(API_SRC), str(CONTRACTS_SRC), str(CORE_SRC)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from vision_api import create_app  # noqa: E402
+from vision_contracts import Event, Provenance  # noqa: E402
+from vision_core import AnalysisWorker, VisionEngine  # noqa: E402
+from vision_core.providers import MockProvider, ProviderRouter  # noqa: E402
+from vision_core.storage import (  # noqa: E402
+    SqliteEventRepository,
+    SqliteJobStore,
+)
+
+UTC = timezone.utc
+TOKEN = "test-token"
+
+JOB_BODY = {
+    "source_id": "cam_789",
+    "task": "describe_media",
+    "prompt": "Describe the people and relevant activity.",
+}
+
+
+def _auth(token: str = TOKEN) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _make_event(
+    event_id: str,
+    *,
+    source_id: str = "cam_789",
+    minutes_past: int = 0,
+) -> Event:
+    return Event(
+        event_id=event_id,
+        source_id=source_id,
+        domain="universal",
+        event_type="analysis.completed",
+        started_at=datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+        - timedelta(minutes=minutes_past),
+        summary=f"summary {event_id}",
+        provenance=Provenance(pipeline_version="test/1.0"),
+    )
+
+
+@pytest.fixture()
+def env(tmp_path) -> SimpleNamespace:
+    engine = VisionEngine(
+        ProviderRouter(MockProvider(text="all clear")), default_model="mock-1"
+    )
+    jobs = SqliteJobStore(tmp_path / "jobs.db")
+    events = SqliteEventRepository(tmp_path / "events.db")
+    worker = AnalysisWorker(engine=engine, jobs=jobs, events=events)
+    app = create_app(
+        worker=worker, jobs=jobs, events=events, api_token=TOKEN
+    )
+    client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    )
+    return SimpleNamespace(client=client, jobs=jobs, events=events, worker=worker)
+
+
+# --------------------------------------------------------------------------- #
+# Authentication
+# --------------------------------------------------------------------------- #
+class TestAuth:
+    async def test_missing_token_rejected(self, env):
+        r = await env.client.get("/api/v1/events")
+        assert r.status_code == 401
+        assert r.json() == {"detail": "unauthorized"}
+        assert r.headers.get("www-authenticate") == "Bearer"
+
+    async def test_wrong_token_rejected_and_audited(self, env, caplog):
+        with caplog.at_level(logging.WARNING, logger="vision_api.audit"):
+            r = await env.client.post(
+                "/api/v1/analysis-jobs", json=JOB_BODY, headers=_auth("wrong")
+            )
+        assert r.status_code == 401
+        assert any(
+            "api.auth.rejected" in rec.getMessage() for rec in caplog.records
+        )
+
+    async def test_malformed_authorization_rejected(self, env):
+        for header in ("Token abc", "Bearer", "Bearer with spaces", ""):
+            r = await env.client.get(
+                "/api/v1/events", headers={"Authorization": header}
+            )
+            assert r.status_code == 401, header
+
+    async def test_lowercase_scheme_accepted(self, env):
+        r = await env.client.get(
+            "/api/v1/events", headers={"authorization": f"bearer {TOKEN}"}
+        )
+        assert r.status_code == 200
+
+    def test_factory_refuses_empty_token(self, tmp_path):
+        engine = VisionEngine(
+            ProviderRouter(MockProvider(text="ok")), default_model="m"
+        )
+        with pytest.raises(ValueError, match="api_token"):
+            create_app(
+                worker=AnalysisWorker(
+                    engine=engine,
+                    jobs=SqliteJobStore(tmp_path / "j.db"),
+                    events=SqliteEventRepository(tmp_path / "e.db"),
+                ),
+                jobs=SqliteJobStore(tmp_path / "j2.db"),
+                events=SqliteEventRepository(tmp_path / "e2.db"),
+                api_token="",
+            )
+
+
+# --------------------------------------------------------------------------- #
+# POST /api/v1/analysis-jobs
+# --------------------------------------------------------------------------- #
+class TestSubmitJob:
+    async def test_returns_202_with_job_id(self, env):
+        r = await env.client.post(
+            "/api/v1/analysis-jobs", json=JOB_BODY, headers=_auth()
+        )
+        assert r.status_code == 202
+        data = r.json()
+        assert data["status"] == "queued"
+        assert data["job_id"]
+        assert data["created_at"]
+        stored = await env.jobs.get(data["job_id"])
+        assert stored is not None
+        assert stored.source_id == "cam_789"
+        assert stored.payload is not None  # replayable input persisted
+
+    async def test_validation_error_is_422(self, env):
+        r = await env.client.post(
+            "/api/v1/analysis-jobs", json={"source_id": "s"}, headers=_auth()
+        )
+        assert r.status_code == 422
+
+    async def test_idempotency_key_returns_same_job(self, env):
+        headers = {**_auth(), "Idempotency-Key": "order-42"}
+        first = await env.client.post(
+            "/api/v1/analysis-jobs", json=JOB_BODY, headers=headers
+        )
+        second = await env.client.post(
+            "/api/v1/analysis-jobs", json=JOB_BODY, headers=headers
+        )
+        assert first.status_code == second.status_code == 202
+        assert first.json()["job_id"] == second.json()["job_id"]
+
+        # Without a key each submit is a new job (fresh request id).
+        a = await env.client.post(
+            "/api/v1/analysis-jobs", json=JOB_BODY, headers=_auth()
+        )
+        b = await env.client.post(
+            "/api/v1/analysis-jobs", json=JOB_BODY, headers=_auth()
+        )
+        assert a.json()["job_id"] != b.json()["job_id"]
+
+    async def test_client_supplied_request_id_is_honoured(self, env):
+        body = {**JOB_BODY, "request_id": "req-fixed-1"}
+        r1 = await env.client.post(
+            "/api/v1/analysis-jobs", json=body, headers=_auth()
+        )
+        r2 = await env.client.post(
+            "/api/v1/analysis-jobs", json=body, headers=_auth()
+        )
+        # Same request id → same default idempotency key → same job.
+        assert r1.json()["job_id"] == r2.json()["job_id"]
+
+
+# --------------------------------------------------------------------------- #
+# GET /api/v1/analysis-jobs/{job_id}
+# --------------------------------------------------------------------------- #
+class TestGetJob:
+    async def test_unknown_job_is_404(self, env):
+        r = await env.client.get(
+            "/api/v1/analysis-jobs/nope", headers=_auth()
+        )
+        assert r.status_code == 404
+
+    async def test_returns_queued_job(self, env):
+        submitted = await env.client.post(
+            "/api/v1/analysis-jobs", json=JOB_BODY, headers=_auth()
+        )
+        job_id = submitted.json()["job_id"]
+        r = await env.client.get(
+            f"/api/v1/analysis-jobs/{job_id}", headers=_auth()
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["job_id"] == job_id
+        assert data["status"] == "queued"
+        assert data["attempts"] == 0
+        assert data["error_category"] is None
+
+    async def test_end_to_end_chain(self, env):
+        """API returns a job ID, worker completes it, event is stored."""
+        submitted = await env.client.post(
+            "/api/v1/analysis-jobs", json=JOB_BODY, headers=_auth()
+        )
+        job_id = submitted.json()["job_id"]
+
+        finished = await env.worker.run_once()
+        assert finished is not None
+        assert finished.job_id == job_id
+
+        r = await env.client.get(
+            f"/api/v1/analysis-jobs/{job_id}", headers=_auth()
+        )
+        assert r.status_code == 200
+        assert r.json()["status"] == "succeeded"
+
+        listed = await env.client.get("/api/v1/events", headers=_auth())
+        assert listed.status_code == 200
+        page = listed.json()
+        assert len(page["events"]) == 1
+        assert page["events"][0]["source_id"] == "cam_789"
+        assert page["events"][0]["provenance"]["pipeline_version"]
+
+        detail = await env.client.get(
+            f"/api/v1/events/{page['events'][0]['event_id']}", headers=_auth()
+        )
+        assert detail.status_code == 200
+        assert detail.json()["event_id"] == page["events"][0]["event_id"]
+
+
+# --------------------------------------------------------------------------- #
+# GET /api/v1/events — filters and cursor pagination
+# --------------------------------------------------------------------------- #
+class TestSearchEvents:
+    async def test_filters_by_source(self, env):
+        await env.events.add(_make_event("e-1", source_id="cam_a"))
+        await env.events.add(_make_event("e-2", source_id="cam_b"))
+        r = await env.client.get(
+            "/api/v1/events",
+            params={"source_id": "cam_a"},
+            headers=_auth(),
+        )
+        assert r.status_code == 200
+        page = r.json()
+        assert [e["event_id"] for e in page["events"]] == ["e-1"]
+        assert page["next_cursor"] is None
+
+    async def test_cursor_pagination(self, env):
+        for i in range(3):
+            await env.events.add(_make_event(f"e-{i}", minutes_past=i))
+
+        first = await env.client.get(
+            "/api/v1/events", params={"limit": 2}, headers=_auth()
+        )
+        assert first.status_code == 200
+        page1 = first.json()
+        assert len(page1["events"]) == 2
+        assert page1["next_cursor"]
+
+        second = await env.client.get(
+            "/api/v1/events",
+            params={"limit": 2, "cursor": page1["next_cursor"]},
+            headers=_auth(),
+        )
+        page2 = second.json()
+        assert len(page2["events"]) == 1
+        assert page2["next_cursor"] is None
+        ids = [e["event_id"] for e in page1["events"]] + [
+            e["event_id"] for e in page2["events"]
+        ]
+        assert ids == ["e-0", "e-1", "e-2"]  # newest first, no overlap
+
+    async def test_invalid_cursor_is_400(self, env):
+        r = await env.client.get(
+            "/api/v1/events", params={"cursor": "!!!"}, headers=_auth()
+        )
+        assert r.status_code == 400
+
+    async def test_unknown_event_is_404(self, env):
+        r = await env.client.get(
+            "/api/v1/events/does-not-exist", headers=_auth()
+        )
+        assert r.status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# OpenAPI
+# --------------------------------------------------------------------------- #
+class TestOpenAPI:
+    async def test_schema_exposes_versioned_routes(self, env):
+        r = await env.client.get("/openapi.json")
+        assert r.status_code == 200
+        paths = r.json()["paths"]
+        assert "/api/v1/analysis-jobs" in paths
+        assert "/api/v1/analysis-jobs/{job_id}" in paths
+        assert "/api/v1/events" in paths
+        assert "/api/v1/events/{event_id}" in paths
