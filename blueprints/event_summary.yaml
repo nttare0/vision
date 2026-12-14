@@ -1,7 +1,7 @@
 # Snooze blueprint or notifications
 blueprint:
   name: AI Event Summary (v1.6.0)
-  author: valentinfrlch
+  author: nttare0
   homeassistant:
     min_version: 2024.10.0
   description: 'AI-powered summaries for security camera events. Sends a notification
