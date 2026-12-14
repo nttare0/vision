@@ -5,6 +5,7 @@ Framework-independent by design: this package must never import
 """
 
 from .analysis import AnalysisRequest, AnalysisResult, Source, SourceType
+from .audit import AuditLog
 from .detections import BoundingBox, Detection, Track
 from .events import Event, Provenance, Severity
 from .jobs import AnalysisJob, JobStatus
@@ -16,6 +17,7 @@ __all__ = [
     "AnalysisJob",
     "AnalysisRequest",
     "AnalysisResult",
+    "AuditLog",
     "BoundingBox",
     "Detection",
     "Event",

@@ -8,6 +8,8 @@ Implements the core of blueprint §8 (API design):
 - ``GET  /api/v1/events`` → event search with filters and cursor pagination
 - ``GET  /api/v1/events/{event_id}`` → single event
 - ``POST /api/v1/events`` → edge sync ingest, idempotent by event ID
+- ``GET  /api/v1/health`` → probe-safe component status and queue depth
+- ``GET  /api/v1/audit`` → audit trail (rejections and submissions)
 
 Every route requires a bearer token; rejected requests are audited. OpenAPI
 docs are served at ``/docs`` and ``/openapi.json``.
@@ -20,16 +22,20 @@ from __future__ import annotations
 
 import base64
 import logging
+import math
 import secrets
+import time
 import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from vision_contracts import (
     AnalysisRequest,
+    AuditLog,
     Event,
     JobStatus,
     Provenance,
@@ -38,7 +44,7 @@ from vision_contracts import (
 from vision_core.storage import EventFilter, EventRepository, JobStore
 from vision_core.worker import AnalysisWorker
 
-__all__ = ["create_app"]
+__all__ = ["RateLimiter", "create_app"]
 
 logger = logging.getLogger("vision_api.audit")
 
@@ -107,6 +113,51 @@ class EventIngestAccepted(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
+# Ops: rate limiting and health
+# --------------------------------------------------------------------------- #
+class RateLimiter:
+    """Fixed-window per-key rate limiter (blueprint §8: rate limits).
+
+    In-memory and single-process — the multi-process (Redis) variant is
+    deferred with the platform queue. ``check`` takes an injectable clock
+    so window rollover is unit-testable.
+    """
+
+    def __init__(self, limit: int, window_seconds: float) -> None:
+        if limit < 1 or window_seconds <= 0:
+            raise ValueError("limit must be >= 1 and window_seconds > 0")
+        self._limit = limit
+        self._window = window_seconds
+        self._hits: dict[str, tuple[float, int]] = {}
+
+    def check(self, key: str, *, now: float | None = None) -> tuple[bool, float]:
+        """Return (allowed, retry_after_seconds)."""
+        moment = time.monotonic() if now is None else now
+        window_start, count = self._hits.get(key, (moment, 0))
+        if moment - window_start >= self._window:
+            window_start, count = moment, 0
+        if count >= self._limit:
+            self._hits[key] = (window_start, count)
+            return False, self._window - (moment - window_start)
+        self._hits[key] = (window_start, count + 1)
+        return True, 0.0
+
+
+class ComponentHealth(BaseModel):
+    status: str  # ok | error
+    detail: str | None = None
+
+
+class HealthResponse(BaseModel):
+    """Probe-safe: status, component health and queue depth only — no config,
+    credentials or media (blueprint L1018)."""
+
+    status: str  # ok | degraded
+    components: dict[str, ComponentHealth]
+    queue: dict[str, int] = Field(default_factory=dict)
+
+
+# --------------------------------------------------------------------------- #
 # Cursor helpers — opaque offset tokens (keyset paging arrives with PostgreSQL)
 # --------------------------------------------------------------------------- #
 def _encode_cursor(offset: int) -> str:
@@ -135,13 +186,15 @@ def _decode_cursor(cursor: str | None) -> int:
 # --------------------------------------------------------------------------- #
 # Authentication (bearer token) with audit logging
 # --------------------------------------------------------------------------- #
-def _auth_dependency(api_token: str):
+def _auth_dependency(api_token: str, audit):
     """Build the ``Authorization: Bearer <token>`` dependency for ``api_token``."""
 
-    def require_bearer(
+    async def require_bearer(
+        request: Request,
         authorization: Annotated[str | None, Header()] = None,
     ) -> None:
         valid = False
+        reason = "missing header"
         if authorization:
             scheme, _, credential = authorization.partition(" ")
             valid = (
@@ -149,9 +202,19 @@ def _auth_dependency(api_token: str):
                 and bool(credential)
                 and secrets.compare_digest(credential, api_token)
             )
+            reason = "invalid token"
         if not valid:
             # Audit trail for rejected requests (blueprint Phase 4 acceptance).
             logger.warning("api.auth.rejected: %s", authorization or "missing header")
+            if audit is not None:
+                await audit.append(
+                    AuditLog(
+                        actor_id="api-token",
+                        action="auth.rejected",
+                        resource=request.url.path,
+                        detail={"reason": reason},
+                    )
+                )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="unauthorized",
@@ -170,21 +233,73 @@ def create_app(
     jobs: JobStore,
     events: EventRepository,
     api_token: str,
+    audit=None,
+    rate_limit: int | None = None,
+    rate_window: float = 60.0,
 ) -> FastAPI:
     """Build the FastAPI application around injected platform components.
 
     ``api_token`` is required: the API refuses to start unauthenticated.
+    ``audit`` (an ``AuditRepository``) records rejections and submissions;
+    ``rate_limit`` enables a fixed-window limiter per client (health probes
+    exempt).
     """
     if not api_token:
         raise ValueError("api_token is required — refusing to start an unauthenticated API")
 
-    auth = _auth_dependency(api_token)
+    auth = _auth_dependency(api_token, audit)
 
     app = FastAPI(
         title="Vision Platform API",
         version="1.0.0",
         description="Versioned HTTP API for analysis jobs and events.",
     )
+
+    if rate_limit is not None:
+        limiter = RateLimiter(rate_limit, rate_window)
+
+        @app.middleware("http")
+        async def _rate_limit(request: Request, call_next):
+            if request.url.path == "/api/v1/health":
+                return await call_next(request)  # probes never throttled
+            key = request.client.host if request.client else "unknown"
+            allowed, retry_after = limiter.check(key)
+            if not allowed:
+                return JSONResponse(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    content={"detail": "rate limit exceeded"},
+                    headers={
+                        "Retry-After": str(max(1, math.ceil(retry_after)))
+                    },
+                )
+            return await call_next(request)
+
+    @app.get("/api/v1/health", response_model=HealthResponse, tags=["ops"])
+    async def health() -> HealthResponse:
+        """Liveness/readiness probe: component status and queue depth only."""
+        components: dict[str, ComponentHealth] = {}
+        queue: dict[str, int] = {}
+        try:
+            await events.list(EventFilter(limit=1))
+            components["events"] = ComponentHealth(status="ok")
+        except Exception as exc:  # noqa: BLE001 - health must survive any failure
+            components["events"] = ComponentHealth(
+                status="error", detail=str(exc)[:200]
+            )
+        try:
+            if jobs is None:
+                raise RuntimeError("job store not configured")
+            queue["queued"] = await jobs.count(JobStatus.QUEUED)
+            queue["running"] = await jobs.count(JobStatus.RUNNING)
+            components["jobs"] = ComponentHealth(status="ok")
+        except Exception as exc:  # noqa: BLE001
+            components["jobs"] = ComponentHealth(
+                status="error", detail=str(exc)[:200]
+            )
+        overall = (
+            "ok" if all(c.status == "ok" for c in components.values()) else "degraded"
+        )
+        return HealthResponse(status=overall, components=components, queue=queue)
 
     @app.post(
         "/api/v1/analysis-jobs",
@@ -211,6 +326,15 @@ def create_app(
             kwargs["request_id"] = body.request_id
         request = AnalysisRequest(**kwargs)
         job = await worker.submit(request, idempotency_key=idempotency_key)
+        if audit is not None:
+            await audit.append(
+                AuditLog(
+                    actor_id="api-token",
+                    action="job.submit",
+                    resource=job.job_id,
+                    detail={"source_id": body.source_id},
+                )
+            )
         return JobAccepted(job_id=job.job_id, status=job.status, created_at=job.created_at)
 
     @app.get(
@@ -270,6 +394,16 @@ def create_app(
         if event is None:
             raise HTTPException(status_code=404, detail="event not found")
         return EventView.model_validate(event.model_dump())
+
+    @app.get("/api/v1/audit", response_model=list[AuditLog], tags=["ops"])
+    async def search_audit(
+        action: str | None = None,
+        limit: Annotated[int, Query(gt=0, le=1000)] = 100,
+        _auth: None = Depends(auth),
+    ) -> list[AuditLog]:
+        if audit is None:
+            raise HTTPException(status_code=503, detail="audit log not configured")
+        return await audit.list(action=action, limit=limit)
 
     @app.post(
         "/api/v1/events",
