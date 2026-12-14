@@ -12,8 +12,10 @@ from .providers import (
     ProviderRouter,
     VisionProvider,
 )
+from .worker import AnalysisWorker, error_category, retry_delay_seconds
 
 __all__ = [
+    "AnalysisWorker",
     "ProviderCapabilities",
     "ProviderError",
     "ProviderFactory",
@@ -23,4 +25,6 @@ __all__ = [
     "VisionEngine",
     "VisionProvider",
     "__version__",
+    "error_category",
+    "retry_delay_seconds",
 ]

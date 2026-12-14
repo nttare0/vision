@@ -1,0 +1,284 @@
+"""Tests for the analysis worker: submit, claim, execute, persist, retry."""
+
+import io
+import sys
+from datetime import timedelta, timezone
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CORE_SRC = REPO_ROOT / "packages" / "vision-core" / "src"
+CONTRACTS_SRC = REPO_ROOT / "packages" / "vision-contracts" / "src"
+for p in (str(CONTRACTS_SRC), str(CORE_SRC)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from vision_contracts import (  # noqa: E402
+    AnalysisRequest,
+    AnalysisResult,
+    JobStatus,
+    Provenance,
+)
+from vision_core import AnalysisWorker, VisionEngine  # noqa: E402
+from vision_core.providers import (  # noqa: E402
+    AuthenticationError,
+    MockProvider,
+    ProviderRouter,
+    ServerError,
+)
+from vision_core.storage import (  # noqa: E402
+    LocalMediaStorage,
+    SqliteEventRepository,
+    SqliteJobStore,
+)
+from vision_core.worker import error_category, retry_delay_seconds  # noqa: E402
+
+UTC = timezone.utc
+
+
+def _png_bytes(color=(255, 0, 0)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (20, 10), color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _request(**overrides) -> AnalysisRequest:
+    base = dict(
+        source_id="camera-front",
+        task="describe_media",
+        prompt="What is happening?",
+        media=[],
+    )
+    base.update(overrides)
+    return AnalysisRequest(**base)
+
+
+def _worker(tmp_path, mock: MockProvider, **kwargs) -> AnalysisWorker:
+    engine = VisionEngine(ProviderRouter(mock), default_model="mock-model")
+    return AnalysisWorker(
+        engine=engine,
+        jobs=SqliteJobStore(tmp_path / "jobs.db"),
+        events=SqliteEventRepository(tmp_path / "events.db"),
+        **kwargs,
+    )
+
+
+class TestSubmit:
+    async def test_submit_stores_payload(self, tmp_path):
+        worker = _worker(tmp_path, MockProvider())
+        request = _request(media=["asset://frames/a.png"])
+        job = await worker.submit(request)
+        assert job.status is JobStatus.QUEUED
+        assert job.idempotency_key == request.request_id
+        assert job.payload["prompt"] == "What is happening?"
+        assert job.payload["media"] == ["asset://frames/a.png"]
+        assert job.payload["source_id"] == "camera-front"
+
+    async def test_submit_idempotent(self, tmp_path):
+        worker = _worker(tmp_path, MockProvider())
+        request = _request()
+        first = await worker.submit(request, idempotency_key="api-key-1")
+        second = await worker.submit(request, idempotency_key="api-key-1")
+        assert second.job_id == first.job_id
+        assert len(await worker._jobs.list()) == 1
+
+
+class TestExecution:
+    async def test_run_once_success_chain(self, tmp_path):
+        mock = MockProvider(text="a red car in the driveway")
+        worker = _worker(tmp_path, mock)
+        request = _request()
+        job = await worker.submit(request)
+
+        done = await worker.run_once()
+        assert done is not None
+        assert done.job_id == job.job_id
+        assert done.status is JobStatus.SUCCEEDED
+        assert done.attempts == 1
+        assert done.error_category is None
+        assert len(mock.calls) == 1
+
+        event = await worker._events.get(request.request_id)
+        assert event is not None
+        assert event.summary == "a red car in the driveway"
+        assert event.source_id == "camera-front"
+        assert event.event_type == "describe_media"
+        assert event.event_id == request.request_id
+        assert event.provenance.model_provider == "mock"
+        assert event.provenance.model_name == "mock-model"
+
+    async def test_run_once_empty_queue(self, tmp_path):
+        worker = _worker(tmp_path, MockProvider())
+        assert await worker.run_once() is None
+
+    async def test_media_loaded_into_parts(self, tmp_path):
+        storage = LocalMediaStorage(tmp_path / "media")
+        uri = LocalMediaStorage.new_uri()
+        await storage.put(uri, _png_bytes())
+        mock = MockProvider()
+        worker = _worker(tmp_path, mock, media=storage)
+        await worker.submit(_request(media=[uri]))
+        await worker.run_once()
+
+        parts = mock.calls[0].parts
+        assert [p.type for p in parts] == ["text", "image"]
+        assert parts[0].text == "What is happening?"
+        assert parts[1].mime_type == "image/png"
+
+    async def test_drain_processes_all_jobs(self, tmp_path):
+        mock = MockProvider()
+        worker = _worker(tmp_path, mock)
+        await worker.submit(_request())
+        await worker.submit(_request())
+        done = await worker.drain()
+        assert len(done) == 2
+        assert all(j.status is JobStatus.SUCCEEDED for j in done)
+        assert await worker.run_once() is None
+
+
+class TestRetryPolicy:
+    async def test_retryable_error_requeues_until_dead_letter(self, tmp_path):
+        mock = MockProvider(error=ServerError("provider exploded", provider="mock"))
+        worker = _worker(tmp_path, mock, max_attempts=3)
+        await worker.submit(_request())
+
+        first = await worker.run_once()
+        assert first.status is JobStatus.QUEUED
+        assert first.attempts == 1
+        assert first.error_category == "server"
+
+        second = await worker.run_once()
+        assert second.status is JobStatus.QUEUED
+        assert second.attempts == 2
+
+        third = await worker.run_once()
+        assert third.status is JobStatus.FAILED  # dead-letter after max attempts
+        assert third.attempts == 3
+        assert third.error_category == "server"
+        assert await worker.run_once() is None  # nothing claimable
+
+    async def test_non_retryable_error_fails_immediately(self, tmp_path):
+        mock = MockProvider(
+            error=AuthenticationError("bad key", provider="mock")
+        )
+        worker = _worker(tmp_path, mock, max_attempts=5)
+        await worker.submit(_request())
+        done = await worker.run_once()
+        assert done.status is JobStatus.FAILED
+        assert done.attempts == 1
+        assert done.error_category == "authentication"
+        assert len(mock.calls) == 1  # never retried
+
+    async def test_invalid_media_fails_without_retry(self, tmp_path):
+        storage = LocalMediaStorage(tmp_path / "media")
+        uri = LocalMediaStorage.new_uri()
+        await storage.put(uri, b"definitely not an image")
+        worker = _worker(tmp_path, MockProvider(), media=storage)
+        await worker.submit(_request(media=[uri]))
+        done = await worker.run_once()
+        assert done.status is JobStatus.FAILED
+        assert done.error_category == "invalid_request"
+        assert done.attempts == 1
+
+    async def test_missing_media_storage_fails_cleanly(self, tmp_path):
+        worker = _worker(tmp_path, MockProvider())  # no media configured
+        await worker.submit(_request(media=["asset://frames/x.png"]))
+        done = await worker.run_once()
+        assert done.status is JobStatus.FAILED
+        assert done.error_category == "invalid_request"
+
+    async def test_unexpected_error_is_retried_then_dead_lettered(self, tmp_path):
+        def boom(_request):
+            raise RuntimeError("clock skew")
+
+        mock = MockProvider(on_call=boom)
+        worker = _worker(tmp_path, mock, max_attempts=2)
+        await worker.submit(_request())
+        first = await worker.run_once()
+        assert first.status is JobStatus.QUEUED  # router normalized it to retryable
+        final = await worker.run_once()
+        assert final.status is JobStatus.FAILED
+        assert final.error_category == "server"
+
+
+class TestIdempotencyAndRecovery:
+    async def test_replay_does_not_duplicate_job_or_event(self, tmp_path):
+        mock = MockProvider(text="person at door")
+        worker = _worker(tmp_path, mock)
+        request = _request()
+        await worker.submit(request, idempotency_key="webhook-42")
+        await worker.run_once()
+
+        # Replay the same submission: same terminal job, queue stays empty.
+        replayed = await worker.submit(request, idempotency_key="webhook-42")
+        assert replayed.status is JobStatus.SUCCEEDED
+        assert await worker.run_once() is None
+
+        # Re-persisting the same event overwrites rather than duplicates.
+        original = await worker._events.get(request.request_id)
+        await worker._events.add(original)
+        assert len(await worker._events.list()) == 1
+        assert len(mock.calls) == 1  # engine ran exactly once
+
+    async def test_requeue_stale_recovers_crashed_claim(self, tmp_path):
+        worker = _worker(tmp_path, MockProvider())
+        await worker.submit(_request())
+        claimed = await worker._jobs.claim_next()
+        assert claimed.status is JobStatus.RUNNING
+
+        import datetime as dt
+
+        future = dt.datetime.now(UTC) + timedelta(seconds=30)
+        assert await worker._jobs.requeue_stale(future) == 1
+        recovered = await worker._jobs.get(claimed.job_id)
+        assert recovered.status is JobStatus.QUEUED
+        assert recovered.attempts == 1  # attempt already counted
+
+        # And the job still completes normally afterwards.
+        done = await worker.run_once()
+        assert done.status is JobStatus.SUCCEEDED
+        assert done.attempts == 2
+
+    async def test_event_id_is_deterministic_per_request(self, tmp_path):
+        worker = _worker(tmp_path, MockProvider())
+        request = _request()
+        result = AnalysisResult(
+            request_id=request.request_id,
+            task=request.task,
+            text="x",
+            provenance=Provenance(pipeline_version="vision-core/0.1.0"),
+        )
+        first = worker._to_event(request, result)
+        second = worker._to_event(request, result)
+        assert first.event_id == request.request_id
+        assert second.event_id == first.event_id
+
+
+class TestRetryDelay:
+    def test_exponential_growth_and_cap(self):
+        assert retry_delay_seconds(1, base=1.0, jitter=0.0) == 1.0
+        assert retry_delay_seconds(2, base=1.0, jitter=0.0) == 2.0
+        assert retry_delay_seconds(3, base=1.0, jitter=0.0) == 4.0
+        assert retry_delay_seconds(10, base=1.0, cap=30.0, jitter=0.0) == 30.0
+
+    def test_jitter_bounds(self):
+        low = retry_delay_seconds(3, jitter=0.5, rand=lambda: 0.0)
+        high = retry_delay_seconds(3, jitter=0.5, rand=lambda: 1.0)
+        assert low == pytest.approx(2.0)   # 4 * 0.5
+        assert high == pytest.approx(6.0)  # 4 * 1.5
+
+    def test_validation(self):
+        with pytest.raises(ValueError):
+            retry_delay_seconds(0)
+        with pytest.raises(ValueError):
+            retry_delay_seconds(1, jitter=2.0)
+
+
+class TestErrorCategory:
+    def test_vocabulary(self):
+        assert error_category(ServerError("x")) == "server"
+        assert error_category(AuthenticationError("x")) == "authentication"
+        assert error_category(RuntimeError("x")) == "internal"
+        assert error_category(ValueError("x")) == "invalid_request"

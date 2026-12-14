@@ -43,11 +43,17 @@ CREATE TABLE IF NOT EXISTS jobs (
     attempts INTEGER NOT NULL DEFAULT 0,
     idempotency_key TEXT UNIQUE,
     error_category TEXT,
+    payload TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status);
 """
+
+_MIGRATIONS = (
+    # Databases created before job payloads existed.
+    "ALTER TABLE jobs ADD COLUMN payload TEXT",
+)
 
 
 def _iso(dt: datetime) -> str:
@@ -71,6 +77,11 @@ class _SqliteBase:
         self._lock = threading.RLock()
         with self._lock, self._conn:
             self._conn.executescript(_SCHEMA)
+            for migration in _MIGRATIONS:
+                try:
+                    self._conn.execute(migration)
+                except sqlite3.OperationalError:
+                    pass  # column already present
 
     def close(self) -> None:
         with self._lock:
@@ -206,8 +217,9 @@ class SqliteJobStore(_SqliteBase):
                 """
                 INSERT INTO jobs (
                     job_id, source_id, task, status, attempts,
-                    idempotency_key, error_category, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    idempotency_key, error_category, payload,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job.job_id,
@@ -217,6 +229,7 @@ class SqliteJobStore(_SqliteBase):
                     job.attempts,
                     job.idempotency_key,
                     job.error_category,
+                    json.dumps(job.payload) if job.payload is not None else None,
                     _iso(job.created_at),
                     _iso(job.updated_at),
                 ),
@@ -281,6 +294,24 @@ class SqliteJobStore(_SqliteBase):
             self._conn.execute("COMMIT")
         return self._to_job(claimed)
 
+    async def requeue_stale(self, before: datetime) -> int:
+        """Release running jobs untouched since ``before`` (crash recovery)."""
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                """
+                UPDATE jobs
+                SET status = ?, updated_at = ?
+                WHERE status = ? AND updated_at < ?
+                """,
+                (
+                    JobStatus.QUEUED.value,
+                    _iso(datetime.now(timezone.utc)),
+                    JobStatus.RUNNING.value,
+                    _iso(before),
+                ),
+            )
+        return cursor.rowcount
+
     async def list(self, status: JobStatus | str | None = None) -> list[AnalysisJob]:
         with self._lock:
             if status is None:
@@ -297,6 +328,7 @@ class SqliteJobStore(_SqliteBase):
 
     @staticmethod
     def _to_job(row: sqlite3.Row) -> AnalysisJob:
+        payload = row["payload"]
         return AnalysisJob(
             job_id=row["job_id"],
             source_id=row["source_id"],
@@ -305,6 +337,7 @@ class SqliteJobStore(_SqliteBase):
             attempts=row["attempts"],
             idempotency_key=row["idempotency_key"],
             error_category=row["error_category"],
+            payload=json.loads(payload) if payload else None,
             created_at=_parse_dt(row["created_at"]),
             updated_at=_parse_dt(row["updated_at"]),
         )
