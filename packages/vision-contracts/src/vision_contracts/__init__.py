@@ -7,6 +7,7 @@ Framework-independent by design: this package must never import
 from .analysis import AnalysisRequest, AnalysisResult, Source, SourceType
 from .audit import AuditLog
 from .detections import BoundingBox, Detection, Track
+from .geometry import Region
 from .events import Event, Provenance, Severity
 from .jobs import AnalysisJob, JobStatus
 from .media import Frame, MediaReference
@@ -25,6 +26,7 @@ __all__ = [
     "JobStatus",
     "MediaReference",
     "Provenance",
+    "Region",
     "Severity",
     "Source",
     "SourceType",
