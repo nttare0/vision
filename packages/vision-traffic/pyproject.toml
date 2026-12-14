@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vision-traffic"
+version = "0.1.0"
+description = "Traffic domain module: detection, tracking, directional counting and reports"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = ["vision-contracts>=0.1.0", "numpy>=1.26"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vision_traffic"]
