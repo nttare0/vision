@@ -1,0 +1,52 @@
+# Local-only deployment (blueprint §9.3): API + worker + SQLite on one host.
+#   cp deploy/env.example .env  (set VISION_API_TOKEN, keys)
+#   docker compose -f deploy/docker-compose.local.yml up --build
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: vision-platform:local
+    environment:
+      VISION_API_TOKEN: ${VISION_API_TOKEN:?set VISION_API_TOKEN in .env}
+      VISION_DATA_DIR: /data
+      VISION_PROVIDER: ${VISION_PROVIDER:-mock}
+      VISION_API_KEY: ${VISION_API_KEY:-}
+      VISION_MODEL: ${VISION_MODEL:-}
+      VISION_BASE_URL: ${VISION_BASE_URL:-}
+      VISION_RATE_LIMIT: ${VISION_RATE_LIMIT:-120}
+    ports:
+      - "${VISION_PORT:-8000}:8000"
+    volumes:
+      - vision-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    image: vision-platform:local
+    command: ["python", "-m", "vision_api", "worker"]
+    environment:
+      VISION_DATA_DIR: /data
+      VISION_PROVIDER: ${VISION_PROVIDER:-mock}
+      VISION_API_KEY: ${VISION_API_KEY:-}
+      VISION_MODEL: ${VISION_MODEL:-}
+      VISION_BASE_URL: ${VISION_BASE_URL:-}
+      VISION_WORKER_POLL: ${VISION_WORKER_POLL:-0.5}
+    volumes:
+      - vision-data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  vision-data:
