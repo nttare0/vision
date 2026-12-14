@@ -1,10 +1,10 @@
 {
     "domain": "llmvision",
     "name": "LLM Vision",
-    "codeowners": ["@valentinfrlch", "@TheRealFalseReality"],
+    "codeowners": ["@nttare0"],
     "config_flow": true,
     "dependencies": ["http"],
-    "documentation": "https://llmvision.gitbook.io/getting-started/",
+    "documentation": "https://github.com/nttare0/vision",
     "integration_type": "service",
     "iot_class": "cloud_polling",
     "issue_tracker": "https://github.com/nttare0/vision/issues",
