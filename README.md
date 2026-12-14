@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <b>Visual intelligence for your home.</b><br>
-  Let Home Assistant see — analyze cameras, video clips, live streams and sensor data with AI vision models.
+  <b>Multifunction vision platform.</b><br>
+  Analyze cameras, video clips, live streams and sensor data with AI vision models — from Home Assistant to a headless API and edge agent.
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
 
 ## About
 
-**Vision** (LLM Vision) is a Home Assistant custom integration that sends images, video frames, live stream snapshots and sensor data to large language / vision-language models and returns descriptions, answers and structured JSON — so your automations can react to *what is actually happening*.
+**Vision** (LLM Vision) is a multifunction vision platform that sends images, video frames, live stream snapshots and sensor data to large language / vision-language models and returns descriptions, answers and structured JSON. It ships as a Home Assistant custom integration, a headless API with an analysis worker, an offline edge agent, and domain modules for traffic, retail and industrial analytics — so your automations and applications can react to *what is actually happening*.
 
 It is the engine behind use cases like:
 

@@ -5,7 +5,7 @@
 </picture>
 </p>
 
-<h2 align="center">给你的智能家居加上视觉智能</h2>
+<h2 align="center">多功能视觉平台</h2>
 
 <p align="center">
   <a href="#功能">功能</a>
@@ -25,7 +25,7 @@
   <a href="https://llmvision.org">访问官方网站</a>
 </p>
 
-**LLM Vision** 是一个 Home Assistant 自定义集成。它使用多模态大语言模型分析图片、视频、实时摄像头画面和 Frigate 事件。它还可以把分析过的事件保存到时间线中，并可配合可选的 Timeline Card 在 Home Assistant 仪表盘上展示。
+**LLM Vision** 是一个多功能视觉平台。它使用多模态大语言模型分析图片、视频、实时摄像头画面和 Frigate 事件，并以 Home Assistant 自定义集成、无头 API 与分析工作器、离线边缘代理，以及交通、零售、工业分析领域模块的形式交付。它还可以把分析过的事件保存到时间线中，并可配合可选的 Timeline Card 在 Home Assistant 仪表盘上展示。
 
 ## 功能
 
