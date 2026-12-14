@@ -56,6 +56,21 @@ from custom_components.llmvision.const import (
     DEFAULT_MISTRAL_MODEL,
     ENDPOINT_MISTRAL,
 )
+from custom_components.llmvision import vision_core_bridge as core_bridge
+
+
+@pytest.fixture(autouse=True)
+def _force_legacy_provider_path(monkeypatch):
+    """Phase 7 split: this suite locks the LEGACY fallback path (still shipped
+    for Google/Azure/Bedrock and core-less installs). Delegation to Vision
+    Core is locked separately in tests/test_vision_bridge.py; forcing the seam
+    here keeps this suite deterministic and free of real network attempts."""
+    async def _unsupported(**_kwargs):
+        raise core_bridge.CoreUnsupported("legacy-path test suite")
+
+    monkeypatch.setattr(core_bridge, "vision_request", _unsupported)
+    monkeypatch.setattr(core_bridge, "title_request", _unsupported)
+    monkeypatch.setattr(core_bridge, "supports_structured", lambda *_a, **_k: None)
 
 
 @pytest.fixture
