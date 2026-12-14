@@ -2,6 +2,7 @@
 
 __version__ = "0.1.0"
 
+from .lines import CountingLine, crossing_direction
 from .pipeline import VisionEngine
 from .providers import (
     ProviderCapabilities,
@@ -12,6 +13,7 @@ from .providers import (
     ProviderRouter,
     VisionProvider,
 )
+from .tracking import CentroidTracker, ObjectTracker, TrackedObject
 from .worker import (
     AnalysisWorker,
     error_category,
@@ -21,15 +23,20 @@ from .worker import (
 
 __all__ = [
     "AnalysisWorker",
+    "CentroidTracker",
+    "CountingLine",
+    "ObjectTracker",
     "ProviderCapabilities",
     "ProviderError",
     "ProviderFactory",
     "ProviderRequest",
     "ProviderResponse",
     "ProviderRouter",
+    "TrackedObject",
     "VisionEngine",
     "VisionProvider",
     "__version__",
+    "crossing_direction",
     "error_category",
     "event_from_result",
     "retry_delay_seconds",
