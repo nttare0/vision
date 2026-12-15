@@ -7,8 +7,10 @@ a normalized event, and retry transient failures with bounded attempts.
 
 from __future__ import annotations
 
+import asyncio
 import random
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 
 from vision_contracts import AnalysisJob, AnalysisRequest, AnalysisResult, Event, JobStatus
 
@@ -99,14 +101,18 @@ class AnalysisWorker:
         events: EventRepository,
         media: MediaStorage | None = None,
         max_attempts: int = 3,
+        retry_base: float = 1.0,
     ) -> None:
         if max_attempts < 1:
             raise ValueError("max_attempts must be >= 1")
+        if retry_base < 0:
+            raise ValueError("retry_base must be >= 0")
         self._engine = engine
         self._jobs = jobs
         self._events = events
         self._media = media
         self._max_attempts = max_attempts
+        self._retry_base = retry_base
 
     async def submit(
         self, request: AnalysisRequest, *, idempotency_key: str | None = None
@@ -119,6 +125,18 @@ class AnalysisWorker:
             payload=request.model_dump(mode="json"),
         )
         return await self._jobs.submit(job)
+
+    async def recover_stale(self, *, stale_after: float) -> int:
+        """Recover jobs a crashed worker left RUNNING (crash recovery).
+
+        ``stale_after`` is the age in seconds after which a RUNNING job is
+        considered abandoned; jobs at their attempt limit are dead-lettered
+        instead of requeued. Returns the number of rows recovered.
+        """
+        before = datetime.now(timezone.utc) - timedelta(seconds=stale_after)
+        return await self._jobs.requeue_stale(
+            before, max_attempts=self._max_attempts
+        )
 
     async def run_once(self) -> AnalysisJob | None:
         """Claim and execute one job; None when the queue is empty."""
@@ -154,6 +172,11 @@ class AnalysisWorker:
                 else not isinstance(exc, (MediaError, ValueError, KeyError, TypeError))
             )
             if retryable and job.attempts < self._max_attempts:
+                # Exponential backoff with jitter (blueprint: retries) —
+                # the worker pauses instead of hammering a sick provider.
+                delay = retry_delay_seconds(job.attempts, base=self._retry_base)
+                if delay > 0:
+                    await asyncio.sleep(delay)
                 job.transition(JobStatus.QUEUED)  # release for retry
             else:
                 job.transition(JobStatus.FAILED)  # dead-letter

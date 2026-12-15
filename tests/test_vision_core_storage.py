@@ -313,3 +313,89 @@ class TestLocalMediaStorage:
         await storage.put(uri, b"data")
         assert await storage.get(uri) == b"data"
         assert (tmp_path / "media" / "camera-1" / "2026" / "12" / "frame.jpg").is_file()
+
+
+class TestDeploymentHardening:
+    """WAL mode, cross-process idempotency race, dead-letter recovery."""
+
+    def test_file_store_uses_wal_mode(self, tmp_path):
+        store = SqliteJobStore(tmp_path / "jobs.db")
+        try:
+            mode = store._conn.execute("PRAGMA journal_mode").fetchone()[0]
+            assert mode == "wal"
+        finally:
+            store.close()
+
+    async def test_submit_returns_stored_job_when_race_is_lost(
+        self, tmp_path, monkeypatch
+    ):
+        store = SqliteJobStore(tmp_path / "jobs.db")
+        first = AnalysisJob(source_id="s", task="t", idempotency_key="race-1")
+        await store.submit(first)
+
+        # Simulate losing a cross-process race: the pre-check SELECT misses
+        # the committed row, so INSERT fires the idempotency UNIQUE index.
+        state = {"missed": False}
+
+        class _Miss:
+            def fetchone(self):
+                return None
+
+        class _Proxy:
+            def __init__(self, conn):
+                self._conn = conn
+
+            def execute(self, sql, *args):
+                if not state["missed"] and "WHERE idempotency_key" in sql:
+                    state["missed"] = True
+                    return _Miss()
+                return self._conn.execute(sql, *args)
+
+            def __enter__(self):
+                return self._conn.__enter__()
+
+            def __exit__(self, *exc):
+                return self._conn.__exit__(*exc)
+
+            def __getattr__(self, name):
+                return getattr(self._conn, name)
+
+        monkeypatch.setattr(store, "_conn", _Proxy(store._conn))
+        second = AnalysisJob(source_id="s", task="t", idempotency_key="race-1")
+        stored = await store.submit(second)
+        assert state["missed"] is True  # the INSERT path really ran
+        assert stored.job_id == first.job_id
+        assert await store.count() == 1
+
+    async def test_requeue_stale_dead_letters_exhausted_jobs(self, tmp_path):
+        store = SqliteJobStore(tmp_path / "jobs.db")
+        tired = AnalysisJob(source_id="s", task="t", attempts=2)
+        fresh = AnalysisJob(source_id="s", task="t")
+        await store.submit(tired)
+        await store.submit(fresh)
+        while await store.claim_next() is not None:
+            pass  # both jobs are now RUNNING (attempts 3 and 1)
+
+        future = datetime.now(UTC) + timedelta(seconds=60)
+        recovered = await store.requeue_stale(future, max_attempts=3)
+        assert recovered == 2
+        tired_now = await store.get(tired.job_id)
+        fresh_now = await store.get(fresh.job_id)
+        assert tired_now.status is JobStatus.FAILED
+        assert tired_now.error_category == "crashed"
+        assert fresh_now.status is JobStatus.QUEUED
+
+    async def test_restore_rebinds_wal_connection(self, tmp_path):
+        store = SqliteJobStore(tmp_path / "jobs.db")
+        await store.submit(AnalysisJob(source_id="s", task="keep"))
+        backup = store.backup_to(tmp_path / "backup.db")
+        await store.submit(AnalysisJob(source_id="s", task="later"))
+        assert await store.count() == 2
+
+        store.restore_from(backup)
+        jobs = await store.list()
+        assert [j.task for j in jobs] == ["keep"]
+        mode = store._conn.execute("PRAGMA journal_mode").fetchone()[0]
+        assert mode == "wal"  # rebind re-applies the deployment pragmas
+        await store.submit(AnalysisJob(source_id="s", task="after-restore"))
+        assert await store.count() == 2
