@@ -4,7 +4,13 @@ import re
 import logging
 from homeassistant import config_entries
 from homeassistant.helpers.selector import selector
-from homeassistant.data_entry_flow import section
+
+try:
+    from homeassistant.data_entry_flow import section
+except ImportError:  # HA < 2024.4 has no sections; render the same fields flat
+    def section(schema, **kwargs):
+        return schema
+
 from homeassistant.exceptions import ServiceValidationError
 from .providers import (
     OpenAI,
