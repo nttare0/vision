@@ -351,3 +351,76 @@ class TestOpenAPI:
         assert "/api/v1/analysis-jobs/{job_id}" in paths
         assert "/api/v1/events" in paths
         assert "/api/v1/events/{event_id}" in paths
+
+
+# --------------------------------------------------------------------------- #
+# Jobs list endpoint and trusted-proxy rate limiting
+# --------------------------------------------------------------------------- #
+class TestJobsList:
+    async def test_list_returns_jobs_and_filters_by_status(self, env):
+        for i in range(2):
+            r = await env.client.post(
+                "/api/v1/analysis-jobs",
+                json={"source_id": f"cam-{i}", "task": "describe", "prompt": "p"},
+                headers=_auth(),
+            )
+            assert r.status_code == 202
+        r = await env.client.get("/api/v1/analysis-jobs", headers=_auth())
+        assert r.status_code == 200
+        body = r.json()
+        assert len(body["jobs"]) == 2
+        assert body["next_cursor"] is None
+        assert {j["source_id"] for j in body["jobs"]} == {"cam-0", "cam-1"}
+
+        r = await env.client.get(
+            "/api/v1/analysis-jobs?status=queued", headers=_auth()
+        )
+        assert len(r.json()["jobs"]) == 2
+        r = await env.client.get(
+            "/api/v1/analysis-jobs?status=succeeded", headers=_auth()
+        )
+        assert r.json()["jobs"] == []
+
+    async def test_list_requires_auth(self, env):
+        r = await env.client.get("/api/v1/analysis-jobs")
+        assert r.status_code == 401
+
+
+class TestTrustedProxyRateLimit:
+    async def test_forwarded_for_splits_buckets_when_trusted(self, env):
+        app = create_app(
+            worker=env.worker,
+            jobs=env.jobs,
+            events=env.events,
+            api_token=TOKEN,
+            rate_limit=1,
+            rate_window=60,
+            trust_proxy=True,
+        )
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        )
+        body = {"source_id": "cam", "task": "describe", "prompt": "p"}
+        try:
+            first = await client.post(
+                "/api/v1/analysis-jobs",
+                json=body,
+                headers={**_auth(), "X-Forwarded-For": "203.0.113.7"},
+            )
+            other = await client.post(
+                "/api/v1/analysis-jobs",
+                json=body,
+                headers={**_auth(), "X-Forwarded-For": "203.0.113.9"},
+            )
+            # separate forwarded clients → separate buckets
+            assert first.status_code == 202
+            assert other.status_code == 202
+            again = await client.post(
+                "/api/v1/analysis-jobs",
+                json=body,
+                headers={**_auth(), "X-Forwarded-For": "203.0.113.7"},
+            )
+            assert again.status_code == 429
+            assert "Retry-After" in again.headers
+        finally:
+            await client.aclose()
