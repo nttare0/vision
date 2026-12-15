@@ -405,3 +405,97 @@ class TestTransportContract:
                 ProviderFactory.create("does-not-exist")
         finally:
             ProviderFactory.clear()
+
+
+class TestHttpxTransport:
+    """Transport branches: body parsing, timeouts, connection failures."""
+
+    @staticmethod
+    def _fake_httpx(monkeypatch, *, response=None, raise_exc=None):
+        import httpx
+
+        class _Response:
+            def __init__(self):
+                self.status_code = response[0]
+                self._json = response[1]
+                self.text = response[2]
+
+            def json(self):
+                if isinstance(self._json, Exception):
+                    raise self._json
+                return self._json
+
+        class _Client:
+            def __init__(self, timeout=None):
+                self.timeout = timeout
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            async def post(self, url, headers, json):
+                if raise_exc is not None:
+                    raise raise_exc
+                return _Response()
+
+        monkeypatch.setattr(httpx, "AsyncClient", _Client)
+
+    async def test_json_body_is_parsed(self, monkeypatch):
+        self._fake_httpx(monkeypatch, response=(200, {"ok": True}, '{"ok": true}'))
+        from vision_core.providers._http import HttpxTransport
+
+        result = await HttpxTransport().post("http://x", {}, {}, 1.0)
+        assert result.status == 200
+        assert result.body == {"ok": True}
+
+    async def test_non_json_body_falls_back_to_text(self, monkeypatch):
+        self._fake_httpx(
+            monkeypatch, response=(200, ValueError("not json"), "plain text")
+        )
+        from vision_core.providers._http import HttpxTransport
+
+        result = await HttpxTransport().post("http://x", {}, {}, 1.0)
+        assert result.status == 200
+        assert result.body == "plain text"
+
+    async def test_timeout_becomes_asyncio_timeout(self, monkeypatch):
+        import asyncio
+
+        import httpx
+
+        self._fake_httpx(monkeypatch, raise_exc=httpx.TimeoutException("slow"))
+        from vision_core.providers._http import HttpxTransport
+
+        with pytest.raises(asyncio.TimeoutError):
+            await HttpxTransport().post("http://x", {}, {}, 1.0)
+
+    async def test_connection_failure_becomes_oserror(self, monkeypatch):
+        import httpx
+
+        self._fake_httpx(monkeypatch, raise_exc=httpx.ConnectError("refused"))
+        from vision_core.providers._http import HttpxTransport
+
+        with pytest.raises(OSError, match="transport failure"):
+            await HttpxTransport().post("http://x", {}, {}, 1.0)
+
+    async def test_missing_httpx_raises_runtime_error(self, monkeypatch):
+        from vision_core.providers._http import HttpxTransport
+
+        monkeypatch.setitem(sys.modules, "httpx", None)
+        with pytest.raises(RuntimeError, match="httpx is required"):
+            await HttpxTransport().post("http://x", {}, {}, 1.0)
+
+    def test_body_snippet_edges(self):
+        from vision_core.providers._http import _body_snippet
+
+        assert _body_snippet(None) == ""
+        assert _body_snippet("x" * 500) == "x" * 300
+        # non-JSON-serializable dict values fall back to str()
+        assert _body_snippet({"a": object()}).startswith("{'a': <object")
+
+    def test_raise_for_timeout(self):
+        from vision_core.providers._http import raise_for_timeout
+
+        assert isinstance(raise_for_timeout("openai"), ProviderTimeoutError)

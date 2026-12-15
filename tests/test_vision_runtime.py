@@ -160,3 +160,27 @@ class TestDeployArtifacts:
         doc = (REPO_ROOT / "docs" / "operations.md").read_text().lower()
         for section in ("install", "upgrade", "backup", "troubleshoot", "health"):
             assert section in doc
+
+
+class TestStaleSweep:
+    async def test_loop_recovers_stale_running_job(self, tmp_path):
+        from vision_contracts import AnalysisRequest
+
+        worker = build_worker_from_env(_env(tmp_path))
+        await worker.submit(
+            AnalysisRequest(
+                source_id="cam", task="describe_media", prompt="what is this?"
+            )
+        )
+        claimed = await worker._jobs.claim_next()
+        assert claimed is not None
+        assert claimed.status is JobStatus.RUNNING
+
+        # stale_after=0 → the first-iteration sweep treats the RUNNING row
+        # as abandoned, requeues it, and the same iteration executes it.
+        processed = await worker_loop(
+            worker, max_iterations=1, poll_interval=0.001, stale_after=0.0
+        )
+        assert processed == 1
+        assert len(await worker._jobs.list(JobStatus.SUCCEEDED)) == 1
+        assert len(await worker._jobs.list(JobStatus.RUNNING)) == 0

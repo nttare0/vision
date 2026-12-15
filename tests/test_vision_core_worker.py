@@ -286,3 +286,55 @@ class TestErrorCategory:
         assert error_category(AuthenticationError("x")) == "authentication"
         assert error_category(RuntimeError("x")) == "internal"
         assert error_category(ValueError("x")) == "invalid_request"
+
+
+class TestCrashRecoveryAndBackoff:
+    async def test_recover_stale_dead_letters_exhausted_jobs(self, tmp_path):
+        from datetime import datetime
+
+        from vision_contracts import AnalysisJob
+
+        store = SqliteJobStore(tmp_path / "jobs.db")
+        events = SqliteEventRepository(tmp_path / "events.db")
+        engine = VisionEngine(ProviderRouter(MockProvider()), default_model="m")
+        worker = AnalysisWorker(
+            engine=engine, jobs=store, events=events, max_attempts=3
+        )
+        tired = AnalysisJob(source_id="s", task="t", attempts=2)
+        fresh = AnalysisJob(source_id="s", task="t")
+        await store.submit(tired)
+        await store.submit(fresh)
+        while await store.claim_next() is not None:
+            pass  # both RUNNING: attempts now 3 (exhausted) and 1
+
+        recovered = await worker.recover_stale(stale_after=-60.0)
+        assert recovered == 2
+        tired_now = await store.get(tired.job_id)
+        fresh_now = await store.get(fresh.job_id)
+        assert tired_now.status is JobStatus.FAILED
+        assert tired_now.error_category == "crashed"
+        assert fresh_now.status is JobStatus.QUEUED  # will run again
+
+    async def test_retryable_failure_waits_before_requeue(
+        self, tmp_path, monkeypatch
+    ):
+        from types import SimpleNamespace
+
+        import vision_core.worker as worker_module
+
+        sleeps: list[float] = []
+
+        async def _fake_sleep(seconds: float) -> None:
+            sleeps.append(seconds)
+
+        # Replace only the worker module's asyncio reference — the backoff
+        # sleep must run before the job returns to the queue.
+        monkeypatch.setattr(worker_module, "asyncio", SimpleNamespace(sleep=_fake_sleep))
+
+        mock = MockProvider(error=ServerError("provider down", provider="mock"))
+        worker = _worker(tmp_path, mock, max_attempts=2)
+        await worker.submit(_request())
+        first = await worker.run_once()
+        assert first.status is JobStatus.QUEUED
+        assert len(sleeps) == 1
+        assert 0.9 <= sleeps[0] <= 1.1  # attempt 1: base 1.0 ±10% jitter

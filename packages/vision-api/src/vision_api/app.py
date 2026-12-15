@@ -8,11 +8,12 @@ Implements the core of blueprint §8 (API design):
 - ``GET  /api/v1/events`` → event search with filters and cursor pagination
 - ``GET  /api/v1/events/{event_id}`` → single event
 - ``POST /api/v1/events`` → edge sync ingest, idempotent by event ID
+- ``GET  /api/v1/analysis-jobs`` → list jobs (optional status filter)
 - ``GET  /api/v1/health`` → probe-safe component status and queue depth
 - ``GET  /api/v1/audit`` → audit trail (rejections and submissions)
 
-Every route requires a bearer token; rejected requests are audited. OpenAPI
-docs are served at ``/docs`` and ``/openapi.json``.
+Data routes require a bearer token; ``/health`` (probes), ``/docs`` and
+``/openapi.json`` are open. Rejected requests are audited.
 
 Deliberately deferred (blueprint Phase 4 remainder): tenancy/RBAC, rate
 limits, source/device registration, metrics, realtime WebSocket, webhooks.
@@ -81,6 +82,27 @@ class JobView(BaseModel):
     error_category: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class JobPage(BaseModel):
+    """One page of jobs (cursor matches the events list shape)."""
+
+    jobs: list[JobView]
+    next_cursor: str | None = None
+
+
+def _job_view(job) -> JobView:
+    """Map a stored job onto its wire shape."""
+    return JobView(
+        job_id=job.job_id,
+        source_id=job.source_id,
+        task=job.task,
+        status=job.status,
+        attempts=job.attempts,
+        error_category=job.error_category,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+    )
 
 
 class EventView(BaseModel):
@@ -236,13 +258,16 @@ def create_app(
     audit=None,
     rate_limit: int | None = None,
     rate_window: float = 60.0,
+    trust_proxy: bool = False,
 ) -> FastAPI:
     """Build the FastAPI application around injected platform components.
 
     ``api_token`` is required: the API refuses to start unauthenticated.
     ``audit`` (an ``AuditRepository``) records rejections and submissions;
     ``rate_limit`` enables a fixed-window limiter per client (health probes
-    exempt).
+    exempt). ``trust_proxy`` keys the limiter on the first
+    ``X-Forwarded-For`` hop instead of the socket peer — enable only when
+    a reverse proxy you control adds that header.
     """
     if not api_token:
         raise ValueError("api_token is required — refusing to start an unauthenticated API")
@@ -263,6 +288,10 @@ def create_app(
             if request.url.path == "/api/v1/health":
                 return await call_next(request)  # probes never throttled
             key = request.client.host if request.client else "unknown"
+            if trust_proxy:
+                forwarded = request.headers.get("x-forwarded-for")
+                if forwarded:
+                    key = forwarded.split(",")[0].strip() or key
             allowed, retry_after = limiter.check(key)
             if not allowed:
                 return JSONResponse(
@@ -337,6 +366,25 @@ def create_app(
             )
         return JobAccepted(job_id=job.job_id, status=job.status, created_at=job.created_at)
 
+    @app.get("/api/v1/analysis-jobs", response_model=JobPage, tags=["analysis-jobs"])
+    async def list_analysis_jobs(
+        status_filter: JobStatus | None = Query(None, alias="status"),
+        limit: Annotated[int, Query(gt=0, le=1000)] = 50,
+        cursor: str | None = None,
+        _auth: None = Depends(auth),
+    ) -> JobPage:
+        offset = _decode_cursor(cursor)
+        all_jobs = await jobs.list(status_filter)
+        window = all_jobs[offset : offset + limit]
+        next_cursor = (
+            _encode_cursor(offset + len(window))
+            if offset + len(window) < len(all_jobs)
+            else None
+        )
+        return JobPage(
+            jobs=[_job_view(job) for job in window], next_cursor=next_cursor
+        )
+
     @app.get(
         "/api/v1/analysis-jobs/{job_id}",
         response_model=JobView,
@@ -346,16 +394,7 @@ def create_app(
         job = await jobs.get(job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="job not found")
-        return JobView(
-            job_id=job.job_id,
-            source_id=job.source_id,
-            task=job.task,
-            status=job.status,
-            attempts=job.attempts,
-            error_category=job.error_category,
-            created_at=job.created_at,
-            updated_at=job.updated_at,
-        )
+        return _job_view(job)
 
     @app.get("/api/v1/events", response_model=EventPage, tags=["events"])
     async def search_events(
