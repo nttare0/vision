@@ -21,10 +21,6 @@
   <a href="#支持项目">支持项目</a>
 </p>
 
-<p align="center">
-  <a href="https://llmvision.org">访问官方网站</a>
-</p>
-
 **LLM Vision** 是一个多功能视觉平台。它使用多模态大语言模型分析图片、视频、实时摄像头画面和 Frigate 事件，并以 Home Assistant 自定义集成、无头 API 与分析工作器、离线边缘代理，以及交通、零售、工业分析领域模块的形式交付。它还可以把分析过的事件保存到时间线中，并可配合可选的 Timeline Card 在 Home Assistant 仪表盘上展示。
 
 ## 功能
@@ -34,8 +30,6 @@
 - 可以记住人物、宠物和物体，为之后的分析提供上下文。
 - 可以保存摄像头事件时间线，让你在仪表盘上查看发生了什么，也可以让 Home Assistant Assist 查询这些事件。
 - 可以从摄像头流、图片或视频中提取数据，并自动更新传感器。
-
-更多最新功能和示例请查看 [官方网站](https://llmvision.org)。
 
 ## 快速开始
 
@@ -51,23 +45,20 @@
 6. 回到 LLM Vision 集成页面。
 7. 点击 `Add Entry` 添加第一个 AI 提供商。
 
-详细安装说明和文档见：[LLM Vision Documentation](https://llm-vision.gitbook.io/getting-started/setup/providers)。
+详细安装说明和文档见：[文档目录](https://github.com/nttare0/vision/tree/main/docs)。
 
 ## Blueprint 自动化蓝图
 
 项目提供了易用的 Blueprint。通过它，你可以让摄像头事件通知自动由 AI 智能总结。LLM Vision 也可以把事件存入时间线，方便你在仪表盘上回看发生了什么。
 
-学习如何安装蓝图：[Blueprint 安装说明](https://llm-vision.gitbook.io/getting-started/setup/blueprint)。
+学习如何安装蓝图：[Blueprint 文件](https://github.com/nttare0/vision/tree/main/blueprints)。
 
 ## 资源
 
 如果你需要更详细的安装教程、各个 AI 提供商的配置方式、示例自动化，或想参与讨论，可以参考这些入口：
 
-- 官方网站：[llmvision.org](https://llmvision.org)
-- 文档：[Getting Started](https://llm-vision.gitbook.io/getting-started)
-- 示例：[Gallery](https://llmvision.org/gallery/)
-- Discord：[加入讨论](https://discord.gg/wuFeMfCMRB)
-- Home Assistant 社区帖：[LLM Vision: Let Home Assistant See](https://community.home-assistant.io/t/llm-vision-let-home-assistant-see/729241)
+- 文档：[docs/](https://github.com/nttare0/vision/tree/main/docs)
+- 讨论区：[GitHub Discussions](https://github.com/nttare0/vision/discussions)
 
 技术问题建议优先查看 GitHub Discussions。
 
@@ -81,6 +72,4 @@
 
 ## 支持项目
 
-你可以通过给这个 GitHub 仓库点 Star 来支持项目。也可以通过 Buy Me a Coffee 支持作者：
-
-[Buy me a coffee](https://buymeacoffee.com/llmvision)
+你可以通过给这个 GitHub 仓库点 Star 来支持项目。

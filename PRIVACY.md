@@ -4,7 +4,7 @@ Effective Date: February 15, 2026
 
 ### 1. Introduction
 
-This Privacy Policy describes how LLM Vision (“we,” “our,” or “us”) handles information in connection with our website (https://llmvision.org) and the LLM Vision Home Assistant integration.
+This Privacy Policy describes how LLM Vision (“we,” “our,” or “us”) handles information in connection with the LLM Vision Home Assistant integration.
 
 By using the LLM Vision Home Assistant integration, you agree to the terms of this Privacy Policy.
 
@@ -53,4 +53,4 @@ By installing or using the LLM Vision Home Assistant integration, you acknowledg
 We may update this Privacy Policy from time to time. Any changes will be reflected by updating the “Effective Date” at the top of this document.
 
 ### 7. Contact
-If you have questions about this Privacy Policy, you may contact LLM Vision at hello@llmvision.org.
+If you have questions about this Privacy Policy, you may open an issue on this repository: https://github.com/nttare0/vision/issues.
