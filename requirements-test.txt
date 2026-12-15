@@ -17,6 +17,11 @@ pycares==4.10.0
 # Home Assistant Testing
 pytest-homeassistant-custom-component==0.13.296
 
+# Conversation component pip requirements (voice agent tests) — pinned to
+# the versions Home Assistant 2025.11.2 (CI) installs for its component
+hassil==3.4.0
+home-assistant-intents==2025.11.7
+
 # Mocking and Testing Utilities
 pytest-aiohttp==1.1.0
 pytest-freezer==0.4.9

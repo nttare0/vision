@@ -172,7 +172,8 @@ class TestEntryLifecycle:
             "temperature": 0.7,
         }
 
-        ok = await async_setup_entry(hass, entry)
+        with patch("custom_components.llmvision.voice.register_voice_agent"):
+            ok = await async_setup_entry(hass, entry)
 
         assert ok is True
         assert hass.data[DOMAIN]["entry1"]["provider"] == "OpenAI"
@@ -262,8 +263,9 @@ class TestEntryLifecycle:
         without_calendar = Mock(title="provider")
         without_calendar.data = {"provider": "OpenAI"}
 
-        assert await async_unload_entry(hass, with_calendar) is True
-        assert await async_unload_entry(hass, without_calendar) is True
+        with patch("custom_components.llmvision.voice.unregister_voice_agent"):
+            assert await async_unload_entry(hass, with_calendar) is True
+            assert await async_unload_entry(hass, without_calendar) is True
         hass.config_entries.async_unload_platforms.assert_awaited_once_with(
             with_calendar, ["calendar"]
         )
