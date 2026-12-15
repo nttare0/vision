@@ -1,0 +1,173 @@
+"""Voice mode: conversation agent, camera selection and entry wiring."""
+
+from __future__ import annotations
+
+import dataclasses
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+from homeassistant.components.conversation import ConversationInput
+from homeassistant.core import Context
+
+import custom_components.llmvision as init_module
+from custom_components.llmvision.voice import (
+    _ANALYSIS_FAILED,
+    _ASK_CAMERA,
+    _NO_CAMERA,
+    LLMVisionConversationAgent,
+    pick_camera,
+)
+
+
+def _user_input(text: str, language: str = "en") -> ConversationInput:
+    kwargs: dict = {
+        "text": text,
+        "context": Context(),
+        "conversation_id": "conv-1",
+        "device_id": None,
+        "language": language,
+    }
+    # Newer HA releases added required fields (satellite_id, agent_id);
+    # fill whatever this HA version demands so the tests run on both.
+    fields = {f.name for f in dataclasses.fields(ConversationInput)}
+    if "satellite_id" in fields:
+        kwargs["satellite_id"] = None
+    if "agent_id" in fields:
+        kwargs["agent_id"] = "test-agent"
+    return ConversationInput(**kwargs)
+
+
+def _hass_with_cameras(*entity_ids: str) -> Mock:
+    hass = Mock()
+    hass.states.async_entity_ids.return_value = list(entity_ids)
+    states = {}
+    for entity_id in entity_ids:
+        state = Mock()
+        state.attributes = {
+            "friendly_name": entity_id.split(".")[-1].replace("_", " ").title()
+        }
+        states[entity_id] = state
+    hass.states.get.side_effect = states.get
+    return hass
+
+
+def _agent(hass) -> LLMVisionConversationAgent:
+    return LLMVisionConversationAgent(hass, SimpleNamespace(entry_id="entry-1"))
+
+
+class TestPickCamera:
+    def test_single_camera_used_directly(self):
+        hass = _hass_with_cameras("camera.front_door")
+        assert pick_camera(hass, "what do you see?") == "camera.front_door"
+
+    def test_camera_named_in_question_wins(self):
+        hass = _hass_with_cameras("camera.front_door", "camera.garage")
+        assert pick_camera(hass, "is anyone at the front door?") == "camera.front_door"
+        assert pick_camera(hass, "is the garage open?") == "camera.garage"
+
+    def test_ambiguous_question_returns_none(self):
+        hass = _hass_with_cameras("camera.front_door", "camera.garage")
+        assert pick_camera(hass, "what do you see?") is None
+
+    def test_no_cameras_returns_none(self):
+        assert pick_camera(_hass_with_cameras(), "hello") is None
+
+
+class TestConversationAgent:
+    async def test_answers_with_analysis_result(self):
+        agent = _agent(_hass_with_cameras("camera.front_door"))
+        with patch.object(
+            agent, "_analyze", AsyncMock(return_value="A red car is parked")
+        ):
+            result = await agent.async_process(_user_input("what do you see?"))
+        assert result.response.speech["plain"]["speech"] == "A red car is parked"
+        assert result.conversation_id == "conv-1"
+
+    async def test_analysis_receives_camera_and_question(self):
+        agent = _agent(_hass_with_cameras("camera.kitchen"))
+        analyze = AsyncMock(return_value="an empty kitchen")
+        with patch.object(agent, "_analyze", analyze):
+            await agent.async_process(_user_input("describe this"))
+        analyze.assert_awaited_once_with("camera.kitchen", "describe this")
+
+    async def test_no_camera_answers_helpfully(self):
+        agent = _agent(_hass_with_cameras())
+        result = await agent.async_process(_user_input("hello"))
+        assert result.response.speech["plain"]["speech"] == _NO_CAMERA
+
+    async def test_ambiguous_camera_asks_user(self):
+        agent = _agent(_hass_with_cameras("camera.one", "camera.two"))
+        result = await agent.async_process(_user_input("what do you see?"))
+        assert result.response.speech["plain"]["speech"] == _ASK_CAMERA
+
+    async def test_analysis_failure_still_answers(self):
+        agent = _agent(_hass_with_cameras("camera.one"))
+        with patch.object(
+            agent, "_analyze", AsyncMock(side_effect=RuntimeError("boom"))
+        ):
+            result = await agent.async_process(_user_input("hello"))
+        assert result.response.speech["plain"]["speech"] == _ANALYSIS_FAILED
+
+    def test_supported_languages_are_any(self):
+        assert _agent(_hass_with_cameras()).supported_languages == ["*"]
+
+
+class TestEntryWiring:
+    @staticmethod
+    def _provider_entry():
+        entry = Mock()
+        entry.entry_id = "entry1"
+        entry.title = "OpenAI"
+        entry.data = {"provider": "OpenAI", "api_key": "key"}
+        return entry
+
+    async def test_setup_entry_registers_voice_agent(self):
+        hass = Mock()
+        hass.data = {}
+        entry = self._provider_entry()
+        with patch("custom_components.llmvision.voice.register_voice_agent") as reg:
+            assert await init_module.async_setup_entry(hass, entry) is True
+        reg.assert_called_once_with(hass, entry)
+
+    async def test_setup_entry_skips_settings(self):
+        hass = Mock()
+        hass.data = {}
+        hass.config_entries = Mock()
+        hass.config_entries.async_forward_entry_setups = AsyncMock()
+        entry = Mock()
+        entry.entry_id = "settings"
+        entry.title = "Settings"
+        entry.data = {"provider": "Settings", "retention_time": 7}
+        timeline = Mock()
+        timeline._cleanup = AsyncMock()
+        with (
+            patch("custom_components.llmvision.Timeline", return_value=timeline),
+            patch("custom_components.llmvision.voice.register_voice_agent") as reg,
+        ):
+            assert await init_module.async_setup_entry(hass, entry) is True
+        reg.assert_not_called()
+
+    async def test_unload_entry_unregisters_voice_agent(self):
+        hass = Mock()
+        hass.data = {}
+        entry = Mock()
+        entry.title = "OpenAI"
+        entry.data = {"provider": "OpenAI"}
+        with patch(
+            "custom_components.llmvision.voice.unregister_voice_agent"
+        ) as unreg:
+            assert await init_module.async_unload_entry(hass, entry) is True
+        unreg.assert_called_once_with(hass, entry)
+
+    async def test_unload_settings_does_not_unregister(self):
+        hass = Mock()
+        hass.config_entries = Mock()
+        hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+        entry = Mock()
+        entry.title = "Settings"
+        entry.data = {"provider": "Settings", "retention_time": 7}
+        with patch(
+            "custom_components.llmvision.voice.unregister_voice_agent"
+        ) as unreg:
+            assert await init_module.async_unload_entry(hass, entry) is True
+        unreg.assert_not_called()

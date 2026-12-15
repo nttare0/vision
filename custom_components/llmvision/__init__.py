@@ -139,6 +139,14 @@ async def async_setup_entry(hass, entry):
     # Store the filtered config under the entry_uid (subdict per entry)
     hass.data[DOMAIN][entry_uid] = filtered_provider_config
 
+    # Voice mode: expose real provider entries as conversation agents
+    # (the Settings entry is not a provider and gets no agent).
+    provider_name = filtered_provider_config.get(CONF_PROVIDER)
+    if provider_name and provider_name != "Settings":
+        from .voice import register_voice_agent
+
+        register_voice_agent(hass, entry)
+
     # If this is the Settings entry, set up the calendar and run cleanup
     if filtered_provider_config.get(CONF_PROVIDER) == "Settings":
         await hass.config_entries.async_forward_entry_setups(entry, ["calendar"])
@@ -177,6 +185,12 @@ async def async_remove_entry(hass, entry):
 
 async def async_unload_entry(hass, entry) -> bool:
     _LOGGER.debug(f"Unloading {entry.title} from hass.data")
+    # Voice mode: drop the conversation agent tied to this entry
+    provider_name = entry.data.get(CONF_PROVIDER)
+    if provider_name and provider_name != "Settings":
+        from .voice import unregister_voice_agent
+
+        unregister_voice_agent(hass, entry)
     # check if the entry is the calendar entry (has entry rentention_time)
     if entry.data.get(CONF_RETENTION_TIME) is not None:
         # unload the calendar
