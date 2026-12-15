@@ -22,3 +22,4 @@ venv/
 ENV/
 env/
 .vscode/settings.json
+.claude/
