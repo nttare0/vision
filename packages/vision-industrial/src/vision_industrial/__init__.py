@@ -6,6 +6,7 @@ safety-critical machinery and never bypasses safety interlocks.
 
 __version__ = "0.1.0"
 
+from .audit import EquipmentAuditor, EquipmentAudit
 from .equipment import AreaState, EquipmentState, EquipmentStateMonitor
 from .inspection import (
     CheckItem,
@@ -20,6 +21,8 @@ __all__ = [
     "AreaState",
     "CheckItem",
     "ChecklistRun",
+    "EquipmentAudit",
+    "EquipmentAuditor",
     "EquipmentState",
     "EquipmentStateMonitor",
     "InspectionChecklist",
