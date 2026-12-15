@@ -5,8 +5,16 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from homeassistant import config_entries
 from homeassistant.exceptions import ServiceValidationError
+import homeassistant.data_entry_flow as _data_entry_flow
 
-from custom_components.llmvision.config_flow import flatten_dict, llmvisionConfigFlow
+# These tests exercise section-based flow schemas and modern flow behavior;
+# on Home Assistant older than 2024.4 they cannot run (CI uses a current HA).
+pytestmark = pytest.mark.skipif(
+    not hasattr(_data_entry_flow, "section"),
+    reason="config flow tests require Home Assistant >= 2024.4 (sections)",
+)
+
+from custom_components.llmvision.config_flow import flatten_dict, llmvisionConfigFlow  # noqa: E402
 from custom_components.llmvision.const import (
     CONF_API_KEY,
     CONF_AWS_ACCESS_KEY_ID,

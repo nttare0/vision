@@ -84,7 +84,7 @@ elif [ "$VERBOSE" = true ]; then
 fi
 
 if [ "$COVERAGE" = true ]; then
-    PYTEST_CMD="$PYTEST_CMD --cov=custom_components/llmvision --cov-report=term --cov-report=html"
+    PYTEST_CMD="$PYTEST_CMD --cov=custom_components/llmvision --cov=packages --cov-report=term --cov-report=html"
 fi
 
 # Run tests
