@@ -2,6 +2,7 @@
 
 __version__ = "0.1.0"
 
+from .audit import ShelfAuditor, ShelfAudit
 from .busy import BusyAnalysis, BusyBucket, BusyPeriodAnalyzer
 from .footfall import FootfallCounter, FootfallSnapshot
 from .planogram import RegionScore, ShelfChange, ShelfChangeDetector, ShelfRegion
@@ -13,6 +14,8 @@ __all__ = [
     "BusyPeriodAnalyzer",
     "FootfallCounter",
     "FootfallSnapshot",
+    "ShelfAuditor",
+    "ShelfAudit",
     "QueueEstimator",
     "QueueRegion",
     "QueueSnapshot",
