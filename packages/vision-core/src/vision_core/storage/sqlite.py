@@ -81,11 +81,23 @@ def _parse_dt(value: str | None) -> datetime | None:
 class _SqliteBase:
     """Shared connection handling: one connection, lock-guarded."""
 
+    def _connect(self) -> sqlite3.Connection:
+        """Open the database with the pragmas this deployment relies on.
+
+        WAL lets the API process and the worker process write without
+        taking turns; ``synchronous=NORMAL`` is the safe WAL pairing.
+        """
+        conn = sqlite3.connect(self._path, check_same_thread=False, timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        if self._path != ":memory:":
+            conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        return conn
+
     def __init__(self, path: str | Path = ":memory:") -> None:
         self._path = str(path)
-        self._conn = sqlite3.connect(self._path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
         self._lock = threading.RLock()
+        self._conn = self._connect()
         with self._lock, self._conn:
             self._conn.executescript(_SCHEMA)
             for migration in _MIGRATIONS:
@@ -122,9 +134,16 @@ class _SqliteBase:
             temporary = Path(self._path + ".restore-tmp")
             temporary.write_bytes(data)
             os.replace(temporary, self._path)
+            # Sidecar WAL files belong to the replaced database — drop them
+            # or SQLite would replay a stale log against the new file.
+            for suffix in ("-wal", "-shm"):
+                try:
+                    os.unlink(self._path + suffix)
+                except FileNotFoundError:
+                    pass
             self._conn.close()
-            self._conn = sqlite3.connect(self._path, check_same_thread=False)
-            self._conn.row_factory = sqlite3.Row
+            self._conn = self._connect()
+            return
 
     def close(self) -> None:
         with self._lock:
@@ -256,27 +275,40 @@ class SqliteJobStore(_SqliteBase):
                 ).fetchone()
                 if row:
                     return self._to_job(row)
-            self._conn.execute(
-                """
-                INSERT INTO jobs (
-                    job_id, source_id, task, status, attempts,
-                    idempotency_key, error_category, payload,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    job.job_id,
-                    job.source_id,
-                    job.task,
-                    job.status.value,
-                    job.attempts,
-                    job.idempotency_key,
-                    job.error_category,
-                    json.dumps(job.payload) if job.payload is not None else None,
-                    _iso(job.created_at),
-                    _iso(job.updated_at),
-                ),
-            )
+            try:
+                self._conn.execute(
+                    """
+                    INSERT INTO jobs (
+                        job_id, source_id, task, status, attempts,
+                        idempotency_key, error_category, payload,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        job.job_id,
+                        job.source_id,
+                        job.task,
+                        job.status.value,
+                        job.attempts,
+                        job.idempotency_key,
+                        job.error_category,
+                        json.dumps(job.payload) if job.payload is not None else None,
+                        _iso(job.created_at),
+                        _iso(job.updated_at),
+                    ),
+                )
+            except sqlite3.IntegrityError:
+                # Another process won the race between our SELECT and INSERT
+                # (the idempotency_key UNIQUE index fired) — return its job.
+                if not job.idempotency_key:
+                    raise
+                row = self._conn.execute(
+                    "SELECT * FROM jobs WHERE idempotency_key = ?",
+                    (job.idempotency_key,),
+                ).fetchone()
+                if row is None:
+                    raise
+                return self._to_job(row)
         return job
 
     async def get(self, job_id: str) -> AnalysisJob | None:
@@ -337,9 +369,35 @@ class SqliteJobStore(_SqliteBase):
             self._conn.execute("COMMIT")
         return self._to_job(claimed)
 
-    async def requeue_stale(self, before: datetime) -> int:
-        """Release running jobs untouched since ``before`` (crash recovery)."""
+    async def requeue_stale(
+        self, before: datetime, *, max_attempts: int | None = None
+    ) -> int:
+        """Release running jobs untouched since ``before`` (crash recovery).
+
+        Returns the number of rows recovered. When ``max_attempts`` is
+        given, stale jobs that already used their last attempt are
+        dead-lettered to FAILED instead of requeued, so a crash-looping
+        job cannot spin forever.
+        """
         with self._lock, self._conn:
+            recovered = 0
+            if max_attempts is not None:
+                dead = self._conn.execute(
+                    """
+                    UPDATE jobs
+                    SET status = ?, error_category = ?, updated_at = ?
+                    WHERE status = ? AND updated_at < ? AND attempts >= ?
+                    """,
+                    (
+                        JobStatus.FAILED.value,
+                        "crashed",
+                        _iso(datetime.now(timezone.utc)),
+                        JobStatus.RUNNING.value,
+                        _iso(before),
+                        max_attempts,
+                    ),
+                )
+                recovered += dead.rowcount
             cursor = self._conn.execute(
                 """
                 UPDATE jobs
@@ -353,7 +411,8 @@ class SqliteJobStore(_SqliteBase):
                     _iso(before),
                 ),
             )
-        return cursor.rowcount
+            recovered += cursor.rowcount
+        return recovered
 
     async def list(self, status: JobStatus | str | None = None) -> list[AnalysisJob]:
         with self._lock:

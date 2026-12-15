@@ -19,7 +19,12 @@ Environment:
 - ``VISION_BASE_URL``       OpenAI-compatible endpoint override
 - ``VISION_RATE_LIMIT``     requests/window; empty/0 disables (default 120)
 - ``VISION_RATE_WINDOW``    window seconds (default 60)
+- ``VISION_TRUST_PROXY``    ``1``/``true`` → rate-limit key from the first
+                            ``X-Forwarded-For`` hop (set only behind a
+                            reverse proxy you control)
 - ``VISION_WORKER_POLL``    idle poll seconds (default 0.5)
+- ``VISION_WORKER_STALE_AFTER``  seconds before a RUNNING job is treated
+                            as crashed and recovered (default 300)
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import time
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -127,6 +133,10 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
     rate_raw = resolved.get("VISION_RATE_LIMIT", "120")
     rate_limit = int(rate_raw) if rate_raw.strip() not in ("", "0") else None
     rate_window = float(resolved.get("VISION_RATE_WINDOW", "60") or 60)
+    trust_proxy = (
+        resolved.get("VISION_TRUST_PROXY", "").strip().lower()
+        in {"1", "true", "yes", "on"}
+    )
 
     return create_app(
         worker=build_worker_from_env(resolved),
@@ -136,6 +146,7 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
         audit=audit,
         rate_limit=rate_limit,
         rate_window=rate_window,
+        trust_proxy=trust_proxy,
     )
 
 
@@ -145,11 +156,22 @@ async def worker_loop(
     poll_interval: float = 0.5,
     stop: asyncio.Event | None = None,
     max_iterations: int | None = None,
+    stale_after: float = 300.0,
+    sweep_interval: float = 60.0,
 ) -> int:
-    """Run jobs until stopped; returns how many were executed."""
+    """Run jobs until stopped; returns how many were executed.
+
+    Periodically recovers jobs a crashed worker left RUNNING: rows older
+    than ``stale_after`` seconds are requeued (or dead-lettered once their
+    attempts are spent). The first sweep runs on the first iteration.
+    """
     processed = 0
     iterations = 0
+    last_sweep = float("-inf")
     while stop is None or not stop.is_set():
+        if time.monotonic() - last_sweep >= sweep_interval:
+            await worker.recover_stale(stale_after=stale_after)
+            last_sweep = time.monotonic()
         job = await worker.run_once()
         if job is not None:
             processed += 1
@@ -178,7 +200,8 @@ def main(argv: list[str] | None = None) -> None:
 
     worker = build_worker_from_env()
     poll = float(os.environ.get("VISION_WORKER_POLL", "0.5") or 0.5)
-    asyncio.run(worker_loop(worker, poll_interval=poll))
+    stale_after = float(os.environ.get("VISION_WORKER_STALE_AFTER", "300") or 300)
+    asyncio.run(worker_loop(worker, poll_interval=poll, stale_after=stale_after))
 
 
 if __name__ == "__main__":  # pragma: no cover
