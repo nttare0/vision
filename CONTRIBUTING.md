@@ -20,9 +20,9 @@ Thank you for your interest in contributing to **LLM Vision**! All kinds of cont
 
 ## Getting Help
 
-If you're unsure about something, have questions about the codebase, or need guidance on how to approach a contribution, don't hesitate to reach out on **[Discord](https://discord.gg/wuFeMfCMRB)**. We're always happy to answer questions and provide support.
+If you're unsure about something, have questions about the codebase, or need guidance on how to approach a contribution, don't hesitate to reach out on **[Discussions](https://github.com/nttare0/vision/discussions)**. We're always happy to answer questions and provide support.
 
-You can also check the [Discussions](https://github.com/nttare0/vision/discussions) tab for technical questions or browse the [Documentation](https://llm-vision.gitbook.io/getting-started) for context on how things work.
+You can also browse the [Documentation](https://github.com/nttare0/vision/tree/main/docs) for context on how things work.
 
 ---
 
