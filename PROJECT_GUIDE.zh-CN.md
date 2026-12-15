@@ -53,9 +53,9 @@ LLM Vision 是一个多功能视觉平台。它把摄像头、图片、视频和
 
 官方文档入口：
 
-- 安装与提供商配置：https://llm-vision.gitbook.io/getting-started/setup/providers
-- Blueprint 配置：https://llm-vision.gitbook.io/getting-started/setup/blueprint
-- 示例：https://llmvision.org/gallery/
+- 安装与提供商配置：[README 安装章节](https://github.com/nttare0/vision#installation)
+- Blueprint 配置：[blueprints/](https://github.com/nttare0/vision/tree/main/blueprints)
+- 示例与文档：[docs/](https://github.com/nttare0/vision/tree/main/docs)
 
 ## 主要服务
 

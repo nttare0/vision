@@ -4,7 +4,7 @@
 
 ## 1. 简介
 
-本隐私政策说明 LLM Vision 如何处理与官方网站（https://llmvision.org）以及 LLM Vision Home Assistant 集成相关的信息。
+本隐私政策说明 LLM Vision 如何处理与 LLM Vision Home Assistant 集成相关的信息。
 
 使用 LLM Vision Home Assistant 集成即表示你同意本隐私政策。
 
@@ -60,4 +60,4 @@ LLM Vision Home Assistant 集成不包含遥测或追踪机制。具体来说：
 
 ## 7. 联系方式
 
-如果你对本隐私政策有疑问，可以通过 hello@llmvision.org 联系 LLM Vision。
+如果你对本隐私政策有疑问，可以在本仓库提交 Issue：https://github.com/nttare0/vision/issues。

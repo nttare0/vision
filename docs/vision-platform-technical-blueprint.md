@@ -1088,7 +1088,7 @@ The first major milestone is complete only when all of the following are true:
 
 ### Licensing and provenance check
 
-The repository includes an Apache License 2.0 and a `NOTICE` file naming Valentin Fröhlich as copyright holder; the integration manifest also lists existing codeowners. Apache 2.0 generally permits modification and redistribution subject to its conditions, including preservation of applicable notices. Before branding, commercializing or redistributing a derivative platform, verify the repository's provenance and contribution rights, preserve the license/NOTICE and applicable attribution, and obtain legal review for the intended distribution model. Do not remove upstream copyright notices.
+The repository is licensed under Apache License 2.0. Apache 2.0 generally permits modification and redistribution subject to its conditions, including preservation of applicable notices. Before branding, commercializing or redistributing this platform, verify the repository's provenance and contribution rights and obtain legal review for the intended distribution model.
 
 ---
 
