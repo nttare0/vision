@@ -35,9 +35,11 @@ Rules:
 | `retail` | `queue_metrics` | `queue_length`, `avg_dwell_s` | `QueueEstimator` |
 | `retail` | `busy_period` | `peak_count`, `busy_buckets`, `total` | `BusyPeriodAnalyzer` |
 | `retail` | `shelf_change` | `score`, `threshold`, `changed` | `ShelfChangeDetector` |
+| `retail` | `shelf_audit` | `score`, `changed` | `ShelfAuditor` (VLM description of what changed) |
 | `industrial` | `ppe_compliance` | `persons`, `compliant`, `violations` | `PPChecker` |
 | `industrial` | `zone_entry` | `entries`, `inside`, `entries_total` | `ZoneMonitor` |
 | `industrial` | `equipment_state` | `areas_checked`, `changed_areas`, `max_score` | `EquipmentStateMonitor` |
+| `industrial` | `equipment_audit` | `max_score`, `changed_areas` | `EquipmentAuditor` (VLM description of what changed) |
 | `industrial` | `inspection_completed` | `items`, `passed`, `failed`, `score` | `ChecklistRun` |
 
 ## Example
