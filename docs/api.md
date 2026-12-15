@@ -1,0 +1,68 @@
+# API
+
+The versioned HTTP surface (`vision-api`). OpenAPI docs at `/docs` when
+running. All routes live under `/api/v1`.
+
+## Routes
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/api/v1/health` | **none** (probe-safe) | Component status (`events`, `jobs`), queue depth, `ok`/`degraded` |
+| `POST` | `/api/v1/analysis-jobs` | bearer | Submit an analysis job → `202` + job id |
+| `GET` | `/api/v1/analysis-jobs/{job_id}` | bearer | Job state, result, `error_category` on failure |
+| `POST` | `/api/v1/events` | bearer | Ingest an event → `202`; **idempotent on `event_id`** |
+| `GET` | `/api/v1/events` | bearer | List events (filter: `source_id`, `domain`, time window, cursor pagination) |
+| `GET` | `/api/v1/events/{event_id}` | bearer | One event |
+| `GET` | `/api/v1/audit` | bearer | Audit trail (`?action=`, `?limit=`); `503` when audit is not wired |
+
+## Authentication
+
+- Every route except `GET /api/v1/health` requires
+  `Authorization: Bearer <VISION_API_TOKEN>`.
+- Failures return `401 {"detail": "unauthorized"}` **and are recorded** in
+  the audit log (`auth.rejected`, with reason `missing header` /
+  `invalid token`).
+- The API refuses to start without a token configured.
+
+## Rate limiting
+
+- Fixed window per client IP (`VISION_RATE_LIMIT` per `VISION_RATE_WINDOW`,
+  default 120/60s; `0` disables).
+- Over the limit → `429 {"detail": "rate limit exceeded"}` with a
+  `Retry-After` header.
+- Health probes are exempt. In-memory, single-process; the Redis-backed
+  variant ships with the platform queue.
+
+## Submitting a job
+
+```bash
+curl -X POST http://localhost:8000/api/v1/analysis-jobs \
+  -H "Authorization: Bearer $VISION_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: my-unique-key" \
+  -d '{"source_id": "camera.driveway", "task": "describe",
+       "prompt": "What is happening?", "media": ["asset://…"]}'
+→ 202 {"job_id": "…", "status": "queued"}
+```
+
+`Idempotency-Key` makes retries safe: the same key returns the same job.
+
+## Errors
+
+All errors use FastAPI's shape: `{"detail": <str or dict>}`.
+
+| Status | Meaning |
+|---|---|
+| `400` | Invalid input (e.g. bad cursor) |
+| `401` | Missing/invalid bearer token (audited) |
+| `429` | Rate limited (`Retry-After` header) |
+| `503` | Audit endpoint when no audit store is wired |
+
+Job failures are **not** HTTP errors — poll the job: `status: failed` with
+`error_category` (`authentication`, `rate_limit`, `timeout`, …).
+
+## Event ingest
+
+`POST /api/v1/events` accepts the full [`event-schema`](event-schema.md)
+body and returns `202`. Re-sending the same `event_id` is a no-op success
+(edge sync depends on this).
