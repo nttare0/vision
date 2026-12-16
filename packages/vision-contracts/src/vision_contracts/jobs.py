@@ -34,6 +34,9 @@ class AnalysisJob(BaseModel):
     attempts: int = Field(default=0, ge=0)
     idempotency_key: str | None = None
     error_category: str | None = None
+    # Set by the worker on success: the canonical event this job produced
+    # (retrievable via GET /api/v1/events/{event_id}).
+    event_id: str | None = None
     payload: dict | None = None  # serialized input (e.g. AnalysisRequest) for workers
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)

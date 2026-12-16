@@ -238,6 +238,14 @@ class TestGetJob:
         )
         assert r.status_code == 200
         assert r.json()["status"] == "succeeded"
+        # the job exposes its result: fetch the event it produced
+        event_id = r.json()["event_id"]
+        assert event_id
+        event_r = await env.client.get(
+            f"/api/v1/events/{event_id}", headers=_auth()
+        )
+        assert event_r.status_code == 200
+        assert event_r.json()["summary"] == "all clear"
 
         listed = await env.client.get("/api/v1/events", headers=_auth())
         assert listed.status_code == 200

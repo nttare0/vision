@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     attempts INTEGER NOT NULL DEFAULT 0,
     idempotency_key TEXT UNIQUE,
     error_category TEXT,
+    event_id TEXT,
     payload TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -63,6 +64,8 @@ CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log (action);
 _MIGRATIONS = (
     # Databases created before job payloads existed.
     "ALTER TABLE jobs ADD COLUMN payload TEXT",
+    # Databases created before jobs linked their resulting event.
+    "ALTER TABLE jobs ADD COLUMN event_id TEXT",
 )
 
 
@@ -280,9 +283,9 @@ class SqliteJobStore(_SqliteBase):
                     """
                     INSERT INTO jobs (
                         job_id, source_id, task, status, attempts,
-                        idempotency_key, error_category, payload,
+                        idempotency_key, error_category, event_id, payload,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         job.job_id,
@@ -292,6 +295,7 @@ class SqliteJobStore(_SqliteBase):
                         job.attempts,
                         job.idempotency_key,
                         job.error_category,
+                        job.event_id,
                         json.dumps(job.payload) if job.payload is not None else None,
                         _iso(job.created_at),
                         _iso(job.updated_at),
@@ -323,13 +327,14 @@ class SqliteJobStore(_SqliteBase):
             cursor = self._conn.execute(
                 """
                 UPDATE jobs SET status = ?, attempts = ?, error_category = ?,
-                    updated_at = ?
+                    event_id = ?, updated_at = ?
                 WHERE job_id = ?
                 """,
                 (
                     job.status.value,
                     job.attempts,
                     job.error_category,
+                    job.event_id,
                     _iso(job.updated_at),
                     job.job_id,
                 ),
@@ -450,6 +455,7 @@ class SqliteJobStore(_SqliteBase):
             attempts=row["attempts"],
             idempotency_key=row["idempotency_key"],
             error_category=row["error_category"],
+            event_id=row["event_id"],
             payload=json.loads(payload) if payload else None,
             created_at=_parse_dt(row["created_at"]),
             updated_at=_parse_dt(row["updated_at"]),
