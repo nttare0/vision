@@ -1,4 +1,5 @@
 """Pytest configuration and fixtures for llmvision tests."""
+import asyncio
 import sys
 from pathlib import Path
 
@@ -14,6 +15,28 @@ for _pkg in ("vision-contracts", "vision-core", "vision-api", "vision-edge", "vi
 import pytest
 from unittest.mock import Mock, MagicMock, AsyncMock
 from homeassistant.config_entries import ConfigEntry
+
+
+@pytest.fixture(autouse=True)
+def preserve_event_loop():
+    """Put the thread's current event loop back after every test.
+
+    Some entry points drive their coroutine with ``asyncio.run()``
+    (for example ``python -m vision_api worker``). ``asyncio.run``
+    finishes by clearing the thread's current event loop
+    (``set_event_loop(None)``), so without this fixture one such test
+    leaves the whole pytest session without a loop. The Home Assistant
+    test plugin then fails every later test in its autouse
+    ``enable_event_loop_debug`` fixture with "There is no current event
+    loop in thread 'MainThread'".
+    """
+    try:
+        previous = asyncio.get_event_loop()
+    except RuntimeError:
+        previous = None
+    yield
+    if previous is not None:
+        asyncio.set_event_loop(previous)
 
 
 @pytest.fixture
