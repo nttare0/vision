@@ -472,6 +472,48 @@ class TestDetectPath:
         assert event.detections == [det]
         assert event.asset_refs == ["asset://x"]
 
+    def test_event_from_result_maps_counts_to_metrics(self):
+        result = AnalysisResult(
+            request_id="r1",
+            task="detect",
+            text="detected: person ×2, car ×1",
+            data={"counts": {"person": 2, "car": 1}},
+            provenance=Provenance(pipeline_version="vision-detect/0.1.0"),
+        )
+        event = event_from_result(_request(task="detect", media=["asset://x"]), result)
+        assert event.metrics == {"count.person": 2, "count.car": 1}
+
+    def test_event_from_result_keeps_non_numeric_data_out_of_metrics(self):
+        result = AnalysisResult(
+            request_id="r1",
+            task="detect",
+            data={
+                "counts": {"dog": 1, "flagged": True, "label": "high"},
+                "note": "provider prose",
+                "scores": {"a": 0.5},
+            },
+            provenance=Provenance(pipeline_version="vision-detect/0.1.0"),
+        )
+        event = event_from_result(_request(task="detect"), result)
+        # only str→number count entries survive; bools, strings and
+        # nested provider payloads stay out of metrics
+        assert event.metrics == {"count.dog": 1}
+
+    def test_event_from_result_without_counts_has_empty_metrics(self):
+        no_data = AnalysisResult(
+            request_id="r1",
+            task="describe_media",
+            provenance=Provenance(pipeline_version="test/1.0"),
+        )
+        empty = AnalysisResult(
+            request_id="r1",
+            task="detect",
+            data={"counts": {}},
+            provenance=Provenance(pipeline_version="vision-detect/0.1.0"),
+        )
+        assert event_from_result(_request(), no_data).metrics == {}
+        assert event_from_result(_request(task="detect"), empty).metrics == {}
+
 
 def test_error_category_maps_every_exception_class():
     from vision_core.media import MediaError
