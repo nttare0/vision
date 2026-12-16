@@ -227,7 +227,9 @@ def _auth_dependency(api_token: str, audit):
             reason = "invalid token"
         if not valid:
             # Audit trail for rejected requests (blueprint Phase 4 acceptance).
-            logger.warning("api.auth.rejected: %s", authorization or "missing header")
+            # Log only the sanitized reason — never the raw header: it
+            # contains the presented credential (see docs/security.md).
+            logger.warning("api.auth.rejected: %s", reason)
             if audit is not None:
                 await audit.append(
                     AuditLog(
