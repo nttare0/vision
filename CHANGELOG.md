@@ -1,0 +1,68 @@
+# Changelog
+
+All notable changes to LLM Vision are documented here. The format is
+based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [1.8.0] - 2026-12-16
+
+First release of the rewritten platform: the original Home Assistant
+integration now runs on a vendor-neutral, framework-free core with a
+headless API, local detection path and scoped API auth.
+
+### Added — platform (`packages/`)
+
+- **`vision-contracts`** — typed, transport-agnostic contracts (events,
+  detections, jobs, audit, media) shared by every package.
+- **`vision-core`** — provider router (OpenAI, Anthropic, mock, …),
+  analysis worker (idempotent jobs, retries, dead-letter, crash
+  recovery), SQLite stores (WAL + additive migrations), local media
+  storage, timeline/event repository.
+- **`vision-api`** — FastAPI surface: bearer auth with **RBAC v1**
+  (`reader`/`writer`/`admin` scoped tokens), fixed-window rate limiting,
+  jobs + events + audit routes, **authenticated media upload/fetch**
+  (decode-validated, SHA-256 deduplicated, quota-enforced), health,
+  `python -m vision_api serve|worker` composition root.
+- **`vision-edge`** — offline-first agent with durable outbox and
+  idempotent sync.
+- **`vision-detect`** — **local ONNX detection path**: YOLO/DETR-layout
+  models, letterbox preprocessing, class-aware NMS, **ByteTrack**
+  multi-object tracking (Kalman + two-stage Hungarian), annotation
+  renderer, latency benchmark CLI.
+- Domain packages: `vision-traffic`, `vision-retail`, `vision-industrial`.
+
+### Added — Home Assistant integration
+
+- Voice conversation agent with multi-turn camera memory, follow-ups,
+  rate limiting and deterministic error responses.
+- **9 services** (6 original + `announce`, `plate_analyzer`,
+  `get_plate_history`): proactive TTS announcements (fail-fast on TTS
+  problems) and license-plate memory (opt-in, local storage).
+- **Usage sensors**: service calls, errors (lifetime, restored) and
+  calls today (midnight rollover).
+
+### Security / reliability
+
+- Rejected auth logs the **reason only** — never the credential.
+- Job results retrievable via exposed `event_id`.
+- Media uploads validated by decoding (not `Content-Type`), streamed
+  size caps, store quotas; audit trail is admin-only.
+- Opt-in **retention sweep** (`VISION_RETENTION_DAYS`): events,
+  terminal jobs, audit rows, unreferenced media.
+
+### Documentation
+
+- `docs/` — architecture, API, event schema, security, operations,
+  technical blueprint, and ADRs (`docs/adr/`).
+
+### Changed
+
+- Home Assistant integration delegates **core-first** to vision-core
+  with legacy fallback (ADR-001); service names and fields unchanged.
+- Package licenses aligned to Apache-2.0 (root license).
+
+## [1.7.1] - previous
+
+Original Home Assistant custom integration (single-package
+`custom_components/llmvision`) — image/video/stream/data analysis
+services with provider fallback, timeline and memory features.
