@@ -14,7 +14,8 @@ Implements the core of blueprint §8 (API design):
 - ``GET  /api/v1/health`` → probe-safe component status and queue depth
 - ``GET  /api/v1/audit`` → audit trail (rejections and submissions)
 
-Data routes require a bearer token; ``/health`` (probes), ``/docs`` and
+Data routes require a bearer token with a sufficient role (RBAC v1:
+``reader``/``writer``/``admin``); ``/health`` (probes), ``/docs`` and
 ``/openapi.json`` are open. Rejected requests are audited. A fixed-window
 rate limiter guards data routes (health probes exempt).
 
@@ -52,6 +53,8 @@ from vision_contracts import (
 )
 from vision_core.storage import EventFilter, EventRepository, JobStore, MediaStorageError
 from vision_core.worker import AnalysisWorker
+
+from .auth import TokenIdentity, TokenRecord, role_allows, tokens_from_config
 
 __all__ = ["RateLimiter", "create_app"]
 
@@ -228,24 +231,31 @@ def _decode_cursor(cursor: str | None) -> int:
 # --------------------------------------------------------------------------- #
 # Authentication (bearer token) with audit logging
 # --------------------------------------------------------------------------- #
-def _auth_dependency(api_token: str, audit):
-    """Build the ``Authorization: Bearer <token>`` dependency for ``api_token``."""
+def _auth_dependency(records: list[TokenRecord], audit):
+    """Build the bearer dependency over a registry of scoped tokens.
+
+    Constant-time comparison per configured token; a valid token with an
+    insufficient role gets ``403`` (audited with the token's *name* and
+    the reason ``forbidden``), everything else the classic ``401``.
+    """
 
     async def require_bearer(
         request: Request,
         authorization: Annotated[str | None, Header()] = None,
-    ) -> None:
-        valid = False
+    ) -> TokenIdentity:
+        matched: TokenRecord | None = None
         reason = "missing header"
         if authorization:
             scheme, _, credential = authorization.partition(" ")
-            valid = (
-                scheme.lower() == "bearer"
-                and bool(credential)
-                and secrets.compare_digest(credential, api_token)
-            )
             reason = "invalid token"
-        if not valid:
+            if scheme.lower() == "bearer" and credential:
+                # Compare against every token (constant-time each) so a
+                # valid credential is recognized without a lookup oracle.
+                for record in records:
+                    if secrets.compare_digest(credential, record.token):
+                        matched = record
+                        break
+        if matched is None:
             # Audit trail for rejected requests (blueprint Phase 4 acceptance).
             # Log only the sanitized reason — never the raw header: it
             # contains the presented credential (see docs/security.md).
@@ -264,6 +274,27 @@ def _auth_dependency(api_token: str, audit):
                 detail="unauthorized",
                 headers={"WWW-Authenticate": "Bearer"},
             )
+        if not role_allows(
+            matched.role, method=request.method, path=request.url.path
+        ):
+            reason = "forbidden"
+            logger.warning(
+                "api.auth.rejected: %s (role=%s)", reason, matched.name
+            )
+            if audit is not None:
+                await audit.append(
+                    AuditLog(
+                        actor_id=matched.name,
+                        action="auth.rejected",
+                        resource=request.url.path,
+                        detail={"reason": reason, "role": matched.role},
+                    )
+                )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="forbidden",
+            )
+        return TokenIdentity(name=matched.name, role=matched.role)
 
     return require_bearer
 
@@ -302,7 +333,8 @@ def create_app(
     worker: AnalysisWorker,
     jobs: JobStore,
     events: EventRepository,
-    api_token: str,
+    api_token: str | None = None,
+    tokens: list[TokenRecord] | None = None,
     audit=None,
     rate_limit: int | None = None,
     rate_window: float = 60.0,
@@ -313,19 +345,19 @@ def create_app(
 ) -> FastAPI:
     """Build the FastAPI application around injected platform components.
 
-    ``api_token`` is required: the API refuses to start unauthenticated.
-    ``audit`` (an ``AuditRepository``) records rejections and submissions;
-    ``rate_limit`` enables a fixed-window limiter per client (health probes
-    exempt). ``trust_proxy`` keys the limiter on the first
-    ``X-Forwarded-For`` hop instead of the socket peer — enable only when
-    a reverse proxy you control adds that header. ``media`` (a
+    Authentication is a token registry (RBAC v1): ``api_token`` becomes a
+    single admin token, ``tokens`` adds scoped ones (``reader``/``writer``/
+    ``admin``); at least one is required — the API refuses to start
+    unauthenticated. ``audit`` (an ``AuditRepository``) records rejections
+    and submissions; ``rate_limit`` enables a fixed-window limiter per
+    client (health probes exempt). ``trust_proxy`` keys the limiter on
+    the first ``X-Forwarded-For`` hop instead of the socket peer — enable
+    only when a reverse proxy you control adds that header. ``media`` (a
     ``MediaStorage``) enables ``POST /api/v1/media``; uploads are capped
     at ``media_max_bytes`` each and ``media_max_total_bytes`` per store.
     """
-    if not api_token:
-        raise ValueError("api_token is required — refusing to start an unauthenticated API")
-
-    auth = _auth_dependency(api_token, audit)
+    records = tokens_from_config(api_token, tokens)
+    auth = _auth_dependency(records, audit)
 
     app = FastAPI(
         title="Vision Platform API",
@@ -394,7 +426,7 @@ def create_app(
         idempotency_key: Annotated[
             str | None, Header(alias="Idempotency-Key")
         ] = None,
-        _auth: None = Depends(auth),
+        identity: TokenIdentity = Depends(auth),
     ) -> JobAccepted:
         kwargs: dict = {
             "source_id": body.source_id,
@@ -411,7 +443,7 @@ def create_app(
         if audit is not None:
             await audit.append(
                 AuditLog(
-                    actor_id="api-token",
+                    actor_id=identity.name,
                     action="job.submit",
                     resource=job.job_id,
                     detail={"source_id": body.source_id},
@@ -522,7 +554,9 @@ def create_app(
         response_model=MediaUploaded,
         tags=["media"],
     )
-    async def upload_media(request: Request, _auth: None = Depends(auth)) -> MediaUploaded:
+    async def upload_media(
+        request: Request, identity: TokenIdentity = Depends(auth)
+    ) -> MediaUploaded:
         """Accept image bytes and return a scoped ``asset://`` reference.
 
         The body is validated by decoding it (never by trusting the
@@ -575,7 +609,7 @@ def create_app(
         if audit is not None:
             await audit.append(
                 AuditLog(
-                    actor_id="api-token",
+                    actor_id=identity.name,
                     action="media.upload",
                     resource=asset_ref,
                     detail={"bytes": str(len(data)), "format": image_format},

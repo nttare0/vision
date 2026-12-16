@@ -153,13 +153,12 @@ def build_worker_from_env(env: Mapping[str, str] | None = None) -> AnalysisWorke
 def build_app_from_env(env: Mapping[str, str] | None = None):
     """Wire the FastAPI application; refuses to start without a token."""
     from .app import create_app  # local import keeps worker-only setups light
+    from .auth import parse_tokens
 
     resolved = _env(env)
-    token = resolved.get("VISION_API_TOKEN", "")
-    if not token:
-        raise ValueError(
-            "VISION_API_TOKEN is required — refusing to start an unauthenticated API"
-        )
+    # VISION_API_TOKEN (single admin) + VISION_API_TOKENS (JSON roles);
+    # raises when neither is configured.
+    tokens = parse_tokens(resolved)
     jobs, events, audit, media = _build_stores(resolved)
 
     rate_raw = resolved.get("VISION_RATE_LIMIT", "120")
@@ -180,7 +179,7 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
         worker=build_worker_from_env(resolved),
         jobs=jobs,
         events=events,
-        api_token=token,
+        tokens=tokens,
         audit=audit,
         rate_limit=rate_limit,
         rate_window=rate_window,
