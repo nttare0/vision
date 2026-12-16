@@ -23,6 +23,7 @@ from vision_core import AnalysisWorker, VisionEngine  # noqa: E402
 from vision_core.providers import MockProvider, ProviderRouter  # noqa: E402
 from vision_core.storage import (  # noqa: E402
     LocalMediaStorage,
+    SqliteAuditRepository,
     SqliteEventRepository,
     SqliteJobStore,
 )
@@ -672,5 +673,192 @@ class TestMediaFetch:
                 "/api/v1/media", params={"uri": "asset://uploads/x"}, headers=_auth()
             )
             assert r.status_code == 503
+        finally:
+            await client.aclose()
+
+
+# --------------------------------------------------------------------------- #
+# RBAC v1: multi-token roles (reader / writer / admin)
+# --------------------------------------------------------------------------- #
+from vision_api.auth import (  # noqa: E402
+    TokenRecord,
+    parse_tokens,
+    role_allows,
+    tokens_from_config,
+)
+
+
+class TestParseTokens:
+    def test_legacy_single_token_is_admin(self):
+        records = parse_tokens({"VISION_API_TOKEN": "legacy-secret"})
+        assert records == [
+            TokenRecord(token="legacy-secret", name="default", role="admin")
+        ]
+
+    def test_json_list_defines_scoped_tokens(self):
+        records = parse_tokens(
+            {
+                "VISION_API_TOKEN": "root",
+                "VISION_API_TOKENS": (
+                    '[{"token": "r1", "role": "reader", "name": "ci"},'
+                    ' {"token": "w1", "role": "writer"}]'
+                ),
+            }
+        )
+        assert [r.name for r in records] == ["default", "ci", "token-1"]
+        assert [r.role for r in records] == ["admin", "reader", "writer"]
+
+    def test_no_tokens_refuses_to_start(self):
+        with pytest.raises(ValueError, match="refusing to start"):
+            parse_tokens({})
+
+    def test_unknown_role_rejected(self):
+        with pytest.raises(ValueError, match="role 'root'"):
+            parse_tokens(
+                {"VISION_API_TOKENS": '[{"token": "x", "role": "root"}]'}
+            )
+
+    def test_malformed_json_rejected(self):
+        with pytest.raises(ValueError, match="JSON list"):
+            parse_tokens({"VISION_API_TOKENS": "not-json"})
+
+    def test_duplicate_token_rejected(self):
+        with pytest.raises(ValueError, match="duplicate"):
+            parse_tokens(
+                {
+                    "VISION_API_TOKEN": "same",
+                    "VISION_API_TOKENS": '[{"token": "same", "role": "reader"}]',
+                }
+            )
+
+    def test_missing_token_field_rejected(self):
+        with pytest.raises(ValueError, match="non-empty 'token'"):
+            parse_tokens({"VISION_API_TOKENS": '[{"role": "reader"}]'})
+
+    def test_tokens_from_config_merges_and_requires_one(self):
+        merged = tokens_from_config(
+            "legacy", [TokenRecord(token="t", name="r", role="reader")]
+        )
+        assert [r.name for r in merged] == ["default", "r"]
+        with pytest.raises(ValueError, match="refusing to start"):
+            tokens_from_config(None, None)
+
+
+class TestRoleModel:
+    def test_method_ladder(self):
+        assert role_allows("reader", method="GET", path="/api/v1/events")
+        assert not role_allows("reader", method="POST", path="/api/v1/events")
+        assert role_allows("writer", method="POST", path="/api/v1/analysis-jobs")
+        assert not role_allows("writer", method="DELETE", path="/api/v1/events")
+        assert role_allows("admin", method="POST", path="/api/v1/events")
+
+    def test_audit_is_admin_only(self):
+        assert not role_allows("writer", method="GET", path="/api/v1/audit")
+        assert role_allows("admin", method="GET", path="/api/v1/audit")
+
+    def test_unknown_role_denied(self):
+        assert not role_allows("root", method="GET", path="/api/v1/events")
+
+
+class TestRoleEnforcement:
+    def _app(self, tmp_path, tokens, audit=None):
+        engine = VisionEngine(
+            ProviderRouter(MockProvider(text="all clear")), default_model="mock"
+        )
+        jobs = SqliteJobStore(tmp_path / "jobs.db")
+        events = SqliteEventRepository(tmp_path / "events.db")
+        media = LocalMediaStorage(tmp_path / "media")
+        worker = AnalysisWorker(engine=engine, jobs=jobs, events=events, media=media)
+        app = create_app(
+            worker=worker,
+            jobs=jobs,
+            events=events,
+            tokens=tokens,
+            audit=audit,
+            media=media,
+        )
+        return httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        )
+
+    async def test_reader_reads_but_cannot_write(self, tmp_path):
+        client = self._app(
+            tmp_path, [TokenRecord(token="r1", name="ci-reader", role="reader")]
+        )
+        try:
+            got = await client.get(
+                "/api/v1/events", headers=_auth("r1")
+            )
+            assert got.status_code == 200
+            posted = await client.post(
+                "/api/v1/analysis-jobs", json=JOB_BODY, headers=_auth("r1")
+            )
+            assert posted.status_code == 403
+            assert posted.json() == {"detail": "forbidden"}
+            uploaded = await client.post(
+                "/api/v1/media", content=b"x", headers=_auth("r1")
+            )
+            assert uploaded.status_code == 403
+        finally:
+            await client.aclose()
+
+    async def test_writer_submits_but_cannot_read_audit(self, tmp_path):
+        client = self._app(
+            tmp_path, [TokenRecord(token="w1", name="ci", role="writer")]
+        )
+        try:
+            posted = await client.post(
+                "/api/v1/analysis-jobs", json=JOB_BODY, headers=_auth("w1")
+            )
+            assert posted.status_code == 202
+            events = await client.get("/api/v1/events", headers=_auth("w1"))
+            assert events.status_code == 200
+            audit = await client.get("/api/v1/audit", headers=_auth("w1"))
+            assert audit.status_code == 403
+        finally:
+            await client.aclose()
+
+    async def test_admin_reads_audit(self, tmp_path):
+        audit = SqliteAuditRepository(tmp_path / "audit.db")
+        client = self._app(
+            tmp_path, [TokenRecord(token="a1", name="root", role="admin")], audit=audit
+        )
+        try:
+            got = await client.get("/api/v1/audit", headers=_auth("a1"))
+            assert got.status_code == 200
+        finally:
+            await client.aclose()
+
+    async def test_forbidden_is_audited_with_identity(self, tmp_path):
+        audit = SqliteAuditRepository(tmp_path / "audit.db")
+        client = self._app(
+            tmp_path,
+            [TokenRecord(token="r1", name="ci-reader", role="reader")],
+            audit=audit,
+        )
+        try:
+            posted = await client.post(
+                "/api/v1/analysis-jobs", json=JOB_BODY, headers=_auth("r1")
+            )
+            assert posted.status_code == 403
+        finally:
+            await client.aclose()
+        records = await audit.list(action="auth.rejected")
+        assert len(records) == 1
+        assert records[0].actor_id == "ci-reader"
+        assert records[0].detail == {"reason": "forbidden", "role": "reader"}
+
+    async def test_legacy_api_token_still_works_as_admin(self, tmp_path):
+        # the env-fixture app (single VISION_API_TOKEN) already proves this;
+        # explicit here for the merged-config path
+        client = self._app(
+            tmp_path,
+            tokens_from_config("legacy-admin", None),
+        )
+        try:
+            posted = await client.post(
+                "/api/v1/analysis-jobs", json=JOB_BODY, headers=_auth("legacy-admin")
+            )
+            assert posted.status_code == 202
         finally:
             await client.aclose()
