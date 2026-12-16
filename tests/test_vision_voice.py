@@ -522,10 +522,16 @@ class TestEntryWiring:
     async def test_setup_entry_registers_voice_agent(self):
         hass = Mock()
         hass.data = {}
+        hass.config_entries = Mock()
+        hass.config_entries.async_forward_entry_setups = AsyncMock()
         entry = self._provider_entry()
         with patch("custom_components.llmvision.voice.register_voice_agent") as reg:
             assert await init_module.async_setup_entry(hass, entry) is True
         reg.assert_called_once_with(hass, entry)
+        # provider entries also forward the component-wide usage sensors
+        hass.config_entries.async_forward_entry_setups.assert_awaited_once_with(
+            entry, ["sensor"]
+        )
 
     async def test_setup_entry_skips_settings(self):
         hass = Mock()

@@ -160,6 +160,13 @@ async def async_setup_entry(hass, entry):
         if key != CONF_API_KEY
     }
 
+    # Usage sensors are component-wide: the FIRST entry forwards the
+    # sensor platform once; later entries share the same entities.
+    sensor_flag = hass.data.setdefault(DOMAIN, {}).get("_sensor_forwarded")
+    if not sensor_flag:
+        hass.data[DOMAIN]["_sensor_forwarded"] = entry.entry_id
+        await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
+
     # Print the config entry data for debugging
     _LOGGER.debug(f"Config entry {entry.title} data: {sanitized_provider_config}")
     return True
@@ -191,11 +198,18 @@ async def async_unload_entry(hass, entry) -> bool:
         from .voice import unregister_voice_agent
 
         unregister_voice_agent(hass, entry)
+    platforms: list[str] = []
     # check if the entry is the calendar entry (has entry rentention_time)
     if entry.data.get(CONF_RETENTION_TIME) is not None:
-        # unload the calendar
+        platforms.append("calendar")
+    # The entry that forwarded the component-wide usage sensors unloads them
+    bucket = hass.data.get(DOMAIN) or {}
+    if bucket.get("_sensor_forwarded") == entry.entry_id:
+        platforms.append("sensor")
+        bucket.pop("_sensor_forwarded", None)
+    if platforms:
         unload_ok = await hass.config_entries.async_unload_platforms(
-            entry, ["calendar"]
+            entry, platforms
         )
     else:
         unload_ok = True
@@ -984,50 +998,71 @@ def setup(hass, config):
             limit=data_call.data.get("limit", 50),
         )
 
+    # Every service call feeds the usage sensors (successes and failures).
+    from .usage import get_usage
+
+    usage = get_usage(hass)
+
+    def _tracked(handler, service_name: str):
+        async def wrapper(data_call):
+            try:
+                result = await handler(data_call)
+            except Exception:
+                usage.record(ok=False)
+                raise
+            usage.record(ok=True)
+            return result
+
+        wrapper.__name__ = handler.__name__
+        return wrapper
+
     # Register actions
     hass.services.register(
         DOMAIN,
         "image_analyzer",
-        image_analyzer,
+        _tracked(image_analyzer, "image_analyzer"),
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.register(
         DOMAIN,
         "video_analyzer",
-        video_analyzer,
+        _tracked(video_analyzer, "video_analyzer"),
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.register(
         DOMAIN,
         "stream_analyzer",
-        stream_analyzer,
+        _tracked(stream_analyzer, "stream_analyzer"),
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.register(
-        DOMAIN, "data_analyzer", data_analyzer, supports_response=SupportsResponse.ONLY
+        DOMAIN,
+        "data_analyzer",
+        _tracked(data_analyzer, "data_analyzer"),
+        supports_response=SupportsResponse.ONLY,
     )
     hass.services.register(
         DOMAIN,
         "create_event",
-        create_event,
+        _tracked(create_event, "create_event"),
     )
     hass.services.register(
         DOMAIN,
         "get_events",
-        get_events,
+        _tracked(get_events, "get_events"),
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.register(DOMAIN, "announce", announce)
+    hass.services.register(DOMAIN, "announce", _tracked(announce, "announce"))
     hass.services.register(
         DOMAIN,
         "plate_analyzer",
-        plate_analyzer,
+        _tracked(plate_analyzer, "plate_analyzer"),
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.register(
         DOMAIN,
         "get_plate_history",
-        get_plate_history,
+        _tracked(get_plate_history, "get_plate_history"),
         supports_response=SupportsResponse.ONLY,
     )
     hass.http.register_view(TimelineEventsView)
