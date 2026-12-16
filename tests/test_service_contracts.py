@@ -16,6 +16,7 @@ DOMAIN = "llmvision"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # The frozen public contract — changing this list is a breaking change.
+# announce was added later (additive, existing services untouched).
 EXPECTED_SERVICES = frozenset(
     {
         "image_analyzer",
@@ -24,6 +25,7 @@ EXPECTED_SERVICES = frozenset(
         "data_analyzer",
         "create_event",
         "get_events",
+        "announce",
     }
 )
 
@@ -107,6 +109,7 @@ class TestServicesYamlContract:
         assert "sensor_entity" in required["data_analyzer"]
         assert {"title", "description"} <= required["create_event"]
         assert required["get_events"] == set()
+        assert {"provider", "camera"} <= required["announce"]
 
 
 class TestIconParity:
