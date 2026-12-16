@@ -72,3 +72,9 @@ class LocalMediaStorage:
 
     async def exists(self, uri: str) -> bool:
         return self._resolve(uri).is_file()
+
+    def usage_bytes(self) -> int:
+        """Total bytes stored under the root (upload quota accounting)."""
+        return sum(
+            f.stat().st_size for f in self.root.rglob("*") if f.is_file()
+        )
