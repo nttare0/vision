@@ -30,7 +30,7 @@ from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import intent
 
-from .const import IMAGE_ENTITY, MESSAGE, PROVIDER
+from .const import IMAGE_ENTITY, MESSAGE, MODEL, PROVIDER
 from .media_handlers import MediaProcessor
 from .providers import Request
 
@@ -160,24 +160,26 @@ def _camera_name(hass: HomeAssistant, camera: str) -> str:
     return camera
 
 
-async def analyze_camera(
-    hass: HomeAssistant, entry_id: str, camera: str, text: str, context: str = ""
-) -> str:
-    """Run one image analysis through the service pipeline."""
+async def run_camera_analysis(
+    hass: HomeAssistant,
+    entry_id: str,
+    camera: str,
+    prompt: str,
+    model: str | None = None,
+) -> str | None:
+    """Send one camera snapshot through the analysis pipeline.
+
+    Returns the model's answer, or None when it produced nothing.
+    """
     from . import ServiceCallData  # local import: avoids a load-order cycle
 
-    prompt = (
-        _PROMPT_PREFIX
-        + f'The image is from the camera "{_camera_name(hass, camera)}". '
-        + "Mention this camera by name when you answer. "
-        + (f"{context} " if context else "")
-        + text
-    )
-    data = {
+    data: dict[str, object] = {
         PROVIDER: entry_id,
         MESSAGE: prompt,
         IMAGE_ENTITY: [camera],
     }
+    if model:
+        data[MODEL] = model
     call = ServiceCallData(SimpleNamespace(data=data))
     request = Request(
         hass=hass,
@@ -196,10 +198,25 @@ async def analyze_camera(
     try:
         response = await request.call(call)
     except ServiceValidationError as exc:
-        _LOGGER.warning("voice provider call failed: %s", exc)
+        _LOGGER.warning("camera analysis provider call failed: %s", exc)
         raise _ProviderFailure(str(exc)) from exc
     answer = (response or {}).get("response_text")
-    return str(answer) if answer else _EMPTY_ANSWER
+    return str(answer) if answer else None
+
+
+async def analyze_camera(
+    hass: HomeAssistant, entry_id: str, camera: str, text: str, context: str = ""
+) -> str:
+    """Run one conversational image analysis through the service pipeline."""
+    prompt = (
+        _PROMPT_PREFIX
+        + f'The image is from the camera "{_camera_name(hass, camera)}". '
+        + "Mention this camera by name when you answer. "
+        + (f"{context} " if context else "")
+        + text
+    )
+    answer = await run_camera_analysis(hass, entry_id, camera, prompt)
+    return answer if answer else _EMPTY_ANSWER
 
 
 def _default_tts_engine(hass: HomeAssistant) -> str | None:
