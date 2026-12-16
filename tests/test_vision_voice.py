@@ -10,10 +10,13 @@ from homeassistant.components.conversation import ConversationInput
 from homeassistant.core import Context
 
 import custom_components.llmvision as init_module
+from custom_components.llmvision import voice as voice_module
 from custom_components.llmvision.voice import (
     _ANALYSIS_FAILED,
     _ASK_CAMERA,
     _NO_CAMERA,
+    _NO_SPEECH,
+    _TOO_LONG,
     LLMVisionConversationAgent,
     pick_camera,
 )
@@ -72,6 +75,16 @@ class TestPickCamera:
     def test_no_cameras_returns_none(self):
         assert pick_camera(_hass_with_cameras(), "hello") is None
 
+    def test_domain_word_does_not_count_as_a_match(self):
+        # "camera" appears in every entity id — it must not force a pick
+        hass = _hass_with_cameras("camera.front_door", "camera.garage")
+        assert pick_camera(hass, "the camera") is None
+
+    def test_tied_cameras_return_none(self):
+        # both names contain "door" — a tie means ambiguous, never guess
+        hass = _hass_with_cameras("camera.back_door", "camera.front_door")
+        assert pick_camera(hass, "is the door open?") is None
+
 
 class TestConversationAgent:
     async def test_answers_with_analysis_result(self):
@@ -108,8 +121,123 @@ class TestConversationAgent:
             result = await agent.async_process(_user_input("hello"))
         assert result.response.speech["plain"]["speech"] == _ANALYSIS_FAILED
 
+    async def test_empty_speech_gets_its_own_reply(self):
+        agent = _agent(_hass_with_cameras("camera.one"))
+        result = await agent.async_process(_user_input("   "))
+        assert result.response.speech["plain"]["speech"] == _NO_SPEECH
+
+    async def test_camera_error_message_is_spoken_verbatim(self):
+        from homeassistant.exceptions import ServiceValidationError
+
+        agent = _agent(_hass_with_cameras("camera.one"))
+        with patch.object(
+            agent,
+            "_analyze",
+            AsyncMock(
+                side_effect=ServiceValidationError(
+                    "No cameras available - all cameras offline or unavailable"
+                )
+            ),
+        ):
+            result = await agent.async_process(_user_input("hello"))
+        assert (
+            result.response.speech["plain"]["speech"]
+            == "No cameras available - all cameras offline or unavailable"
+        )
+
+    async def test_slow_analysis_times_out_with_friendly_message(
+        self, monkeypatch
+    ):
+        monkeypatch.setattr(voice_module, "VOICE_TIMEOUT_SECONDS", 0.01)
+
+        async def _slow(camera, text):
+            import asyncio
+
+            await asyncio.sleep(0.2)
+            return "too late"
+
+        agent = _agent(_hass_with_cameras("camera.one"))
+        with patch.object(agent, "_analyze", _slow):
+            result = await agent.async_process(_user_input("hello"))
+        assert result.response.speech["plain"]["speech"] == _TOO_LONG
+
     def test_supported_languages_are_any(self):
         assert _agent(_hass_with_cameras()).supported_languages == ["*"]
+
+
+class _FakeRequest:
+    """Stands in for providers.Request: records wiring, returns a fixed answer."""
+
+    def __init__(self, hass, message, max_tokens, temperature, record):
+        self.message = message
+        self.max_tokens = max_tokens
+        self.temperature = temperature
+        self._record = record
+        record["request_message"] = message
+
+    async def call(self, call):
+        self._record["call"] = call
+        return {"response_text": "a dog on the sofa"}
+
+
+class _FakeProcessor:
+    """Stands in for MediaProcessor: records add_images kwargs, returns request."""
+
+    def __init__(self, hass, request, record):
+        self.request = request
+        self._record = record
+
+    async def add_images(
+        self, image_entities, image_paths, target_width, include_filename, expose_images
+    ):
+        self._record["add"] = {
+            "image_entities": image_entities,
+            "image_paths": image_paths,
+        }
+        return self.request
+
+
+class TestAnalyzePipeline:
+    """The real _analyze glue: ServiceCallData → Request → add_images → call."""
+
+    @staticmethod
+    def _fakes(record):
+        def make_request(hass, message, max_tokens, temperature):
+            return _FakeRequest(hass, message, max_tokens, temperature, record)
+
+        def make_processor(hass, request):
+            return _FakeProcessor(hass, request, record)
+
+        return (
+            patch("custom_components.llmvision.voice.Request", make_request),
+            patch("custom_components.llmvision.voice.MediaProcessor", make_processor),
+        )
+
+    async def test_analyze_wires_the_service_call(self):
+        record = {}
+        agent = _agent(_hass_with_cameras("camera.front_door"))
+        req_patch, proc_patch = self._fakes(record)
+        with req_patch, proc_patch:
+            answer = await agent._analyze("camera.front_door", "anyone there?")
+        assert answer == "a dog on the sofa"
+        # ServiceCallData got the right fields
+        assert record["add"]["image_entities"] == ["camera.front_door"]
+        assert record["add"]["image_paths"] is None
+        assert record["call"].provider == "entry-1"  # this entry's provider
+        assert record["call"].image_entities == ["camera.front_door"]
+        # the spoken question reaches the prompt, with the camera context
+        assert "anyone there?" in record["request_message"]
+        assert "live snapshot" in record["request_message"]
+
+    async def test_full_flow_without_patching_analyze(self):
+        """Question → camera pick → real _analyze → spoken answer."""
+        record = {}
+        agent = _agent(_hass_with_cameras("camera.front_door"))
+        req_patch, proc_patch = self._fakes(record)
+        with req_patch, proc_patch:
+            result = await agent.async_process(_user_input("what do you see?"))
+        assert result.response.speech["plain"]["speech"] == "a dog on the sofa"
+        assert result.conversation_id == "conv-1"
 
 
 class TestEntryWiring:

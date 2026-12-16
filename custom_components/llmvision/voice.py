@@ -10,6 +10,7 @@ camera it is used directly; otherwise the user is asked to name one.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from types import SimpleNamespace
@@ -24,6 +25,7 @@ from homeassistant.components.conversation import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import intent
 
 from .const import IMAGE_ENTITY, MESSAGE, PROVIDER
@@ -32,36 +34,49 @@ from .providers import Request
 
 _LOGGER = logging.getLogger(__name__)
 
+# Voice assistants feel dead past ~30s; cap the analysis well below that.
+VOICE_TIMEOUT_SECONDS = 30.0
+
 _PROMPT_PREFIX = (
     "The attached image is a live snapshot from a home camera. "
     "Answer the user's question briefly and conversationally, in the "
     "language they used."
 )
+_NO_SPEECH = "Sorry, I did not catch that."
 _NO_CAMERA = "I could not find a camera to look at."
 _ASK_CAMERA = "I found several cameras — please say which camera you mean."
 _ANALYSIS_FAILED = "Sorry, I could not analyze the camera image right now."
+_TOO_LONG = "The camera analysis took too long — please try again."
 _EMPTY_ANSWER = "I looked at the camera but got no description back."
 
 
 def pick_camera(hass: HomeAssistant, text: str) -> str | None:
-    """Choose the camera entity to snapshot for a spoken question."""
+    """Choose the camera entity to snapshot for a spoken question.
+
+    The domain prefix and generic words do not count as a match, and a
+    tie between cameras means the question was ambiguous — ask again
+    instead of guessing.
+    """
     cameras = list(hass.states.async_entity_ids("camera"))
     if not cameras:
         return None
     if len(cameras) == 1:
         return cameras[0]
     tokens = {t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) >= 3}
-    best: str | None = None
-    best_score = 0
+    scores: list[tuple[int, str]] = []
     for camera in cameras:
         state = hass.states.get(camera)
-        name = camera.lower().replace(".", " ").replace("_", " ")
+        # score against the name without the "camera." domain prefix
+        name = camera.split(".", 1)[-1].lower().replace("_", " ").replace("-", " ")
         if state is not None and state.attributes.get("friendly_name"):
             name += " " + str(state.attributes["friendly_name"]).lower()
         score = sum(1 for token in tokens if token in name)
-        if score > best_score:
-            best, best_score = camera, score
-    return best
+        scores.append((score, camera))
+    best_score = max(score for score, _ in scores)
+    if best_score == 0:
+        return None
+    winners = [camera for score, camera in scores if score == best_score]
+    return winners[0] if len(winners) == 1 else None
 
 
 def _result(user_input: ConversationInput, speech: str) -> ConversationResult:
@@ -88,16 +103,23 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
     async def async_process(self, user_input: ConversationInput) -> ConversationResult:
         """Snapshot the chosen camera and answer the spoken question."""
         text = (user_input.text or "").strip()
-        camera = pick_camera(self.hass, text) if text else None
+        if not text:
+            return _result(user_input, _NO_SPEECH)
+        camera = pick_camera(self.hass, text)
         if camera is None:
-            if not text:
-                return _result(user_input, _ASK_CAMERA)
             cameras = list(self.hass.states.async_entity_ids("camera"))
             return _result(
                 user_input, _NO_CAMERA if not cameras else _ASK_CAMERA
             )
         try:
-            answer = await self._analyze(camera, text)
+            answer = await asyncio.wait_for(
+                self._analyze(camera, text), timeout=VOICE_TIMEOUT_SECONDS
+            )
+        except ServiceValidationError as exc:
+            # Camera offline / no image — the message is already user-facing
+            return _result(user_input, str(exc))
+        except (asyncio.TimeoutError, TimeoutError):
+            return _result(user_input, _TOO_LONG)
         except Exception:  # noqa: BLE001 - a failed analysis must still answer
             _LOGGER.exception("voice analysis failed (camera=%s)", camera)
             return _result(user_input, _ANALYSIS_FAILED)
