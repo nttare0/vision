@@ -24,11 +24,13 @@ from custom_components.llmvision.voice import (
 )
 
 
-def _user_input(text: str, language: str = "en") -> ConversationInput:
+def _user_input(
+    text: str, language: str = "en", conversation_id: str = "conv-1"
+) -> ConversationInput:
     kwargs: dict = {
         "text": text,
         "context": Context(),
-        "conversation_id": "conv-1",
+        "conversation_id": conversation_id,
         "device_id": None,
         "language": language,
     }
@@ -103,7 +105,9 @@ class TestConversationAgent:
         analyze = AsyncMock(return_value="an empty kitchen")
         with patch.object(agent, "_analyze", analyze):
             await agent.async_process(_user_input("describe this"))
-        analyze.assert_awaited_once_with("camera.kitchen", "describe this")
+        analyze.assert_awaited_once_with(
+            "camera.kitchen", "describe this", context=""
+        )
 
     async def test_no_camera_answers_helpfully(self):
         agent = _agent(_hass_with_cameras())
@@ -152,7 +156,7 @@ class TestConversationAgent:
     ):
         monkeypatch.setattr(voice_module, "VOICE_TIMEOUT_SECONDS", 0.01)
 
-        async def _slow(camera, text):
+        async def _slow(camera, text, context=""):
             import asyncio
 
             await asyncio.sleep(0.2)
@@ -282,6 +286,94 @@ class TestAnalyzePipeline:
                 ServiceValidationError, match="No cameras available"
             ):
                 await agent._analyze("camera.front_door", "hello")
+
+    async def test_follow_up_context_reaches_the_prompt(self):
+        """A remembered turn is replayed into the real prompt for follow-ups."""
+        record = {}
+        agent = _agent(_hass_with_cameras("camera.front_door"))
+        agent._turns["conv-1"] = {
+            "camera": "camera.front_door",
+            "question": "what do you see?",
+            "answer": "a red car in the driveway",
+        }
+        req_patch, proc_patch = self._fakes(record)
+        with req_patch, proc_patch:
+            result = await agent.async_process(_user_input("is it open?"))
+        assert result.response.speech["plain"]["speech"] == "a dog on the sofa"
+        message = record["request_message"]
+        assert "is it open?" in message
+        assert "a red car in the driveway" in message
+        assert "Front Door" in message  # friendly name of the remembered camera
+
+
+class TestConversationMemory:
+    """Follow-up turns keep the camera and previous answer in play."""
+
+    async def test_follow_up_reuses_the_last_camera(self):
+        agent = _agent(_hass_with_cameras("camera.front_door"))
+        analyze = AsyncMock(
+            side_effect=["a red car is parked", "yes, the door is open"]
+        )
+        with patch.object(agent, "_analyze", analyze):
+            first = await agent.async_process(_user_input("what do you see?"))
+            second = await agent.async_process(_user_input("is it open?"))
+        assert first.response.speech["plain"]["speech"] == "a red car is parked"
+        assert second.response.speech["plain"]["speech"] == "yes, the door is open"
+        # both turns analyzed the same camera
+        assert analyze.call_args_list[0].args[0] == "camera.front_door"
+        assert analyze.call_args_list[1].args[0] == "camera.front_door"
+        # the follow-up carried the previous Q&A as context
+        context = analyze.call_args_list[1].kwargs["context"]
+        assert "a red car is parked" in context
+        assert "what do you see?" in context
+
+    async def test_follow_up_without_memory_asks(self):
+        agent = _agent(_hass_with_cameras("camera.one", "camera.two"))
+        result = await agent.async_process(_user_input("is it open?"))
+        assert result.response.speech["plain"]["speech"] == _ASK_CAMERA
+
+    async def test_errors_do_not_overwrite_the_memory(self):
+        agent = _agent(_hass_with_cameras("camera.front_door"))
+        analyze = AsyncMock(side_effect=["a red car", RuntimeError("boom")])
+        with patch.object(agent, "_analyze", analyze):
+            await agent.async_process(_user_input("what do you see?"))
+            failed = await agent.async_process(_user_input("describe the scene"))
+            await agent.async_process(_user_input("is it open?"))
+        assert failed.response.speech["plain"]["speech"] == _ANALYSIS_FAILED
+        # the follow-up still sees the first, successful answer
+        context = analyze.call_args_list[2].kwargs["context"]
+        assert "a red car" in context
+
+    async def test_conversations_are_remembered_separately(self):
+        agent = _agent(_hass_with_cameras("camera.one", "camera.two"))
+        analyze = AsyncMock(return_value="person at one")
+        with patch.object(agent, "_analyze", analyze):
+            await agent.async_process(_user_input("is anyone at camera one"))
+            result = await agent.async_process(
+                _user_input("is it open?", conversation_id="conv-2")
+            )
+        # the second conversation never saw the first turn, so it must ask
+        assert result.response.speech["plain"]["speech"] == _ASK_CAMERA
+
+    async def test_removed_camera_asks_again(self):
+        hass = _hass_with_cameras("camera.front_door")
+        agent = _agent(hass)
+        with patch.object(agent, "_analyze", AsyncMock(return_value="a red car")):
+            await agent.async_process(_user_input("what do you see?"))
+        # the camera disappears from Home Assistant
+        hass.states.async_entity_ids.return_value = []
+        hass.states.get.side_effect = lambda _eid: None
+        result = await agent.async_process(_user_input("is it open?"))
+        assert result.response.speech["plain"]["speech"] == _NO_CAMERA
+
+    async def test_memory_caps_old_conversations(self):
+        agent = _agent(_hass_with_cameras("camera.one"))
+        with patch.object(agent, "_analyze", AsyncMock(return_value="ok")):
+            for i in range(voice_module._MEMORY_MAX_CONVERSATIONS + 5):
+                await agent.async_process(
+                    _user_input("what do you see?", conversation_id=f"conv-{i}")
+                )
+        assert len(agent._turns) == voice_module._MEMORY_MAX_CONVERSATIONS
 
 
 class TestCameraFetchResilience:
