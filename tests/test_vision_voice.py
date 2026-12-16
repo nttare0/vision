@@ -89,6 +89,20 @@ class TestPickCamera:
         hass = _hass_with_cameras("camera.back_door", "camera.front_door")
         assert pick_camera(hass, "is the door open?") is None
 
+    def test_misheard_name_still_matches(self):
+        # speech-to-text drops letters: "frnt dor" must still find front_door
+        hass = _hass_with_cameras("camera.front_door", "camera.garage")
+        assert pick_camera(hass, "is the frnt dor open?") == "camera.front_door"
+
+    def test_fuzzy_tie_still_asks(self):
+        # "dor" nearly matches "door" in both names — still ambiguous
+        hass = _hass_with_cameras("camera.front_door", "camera.back_door")
+        assert pick_camera(hass, "is the dor open?") is None
+
+    def test_unrelated_words_do_not_fuzzy_match(self):
+        hass = _hass_with_cameras("camera.front_door", "camera.garage")
+        assert pick_camera(hass, "is the pool open?") is None
+
 
 class TestConversationAgent:
     async def test_answers_with_analysis_result(self):
@@ -234,6 +248,8 @@ class TestAnalyzePipeline:
         # the spoken question reaches the prompt, with the camera context
         assert "anyone there?" in record["request_message"]
         assert "live snapshot" in record["request_message"]
+        # the camera's friendly name is in the prompt so answers can cite it
+        assert '"Front Door"' in record["request_message"]
 
     async def test_full_flow_without_patching_analyze(self):
         """Question → camera pick → real _analyze → spoken answer."""
@@ -374,6 +390,36 @@ class TestConversationMemory:
                     _user_input("what do you see?", conversation_id=f"conv-{i}")
                 )
         assert len(agent._turns) == voice_module._MEMORY_MAX_CONVERSATIONS
+
+
+class TestVoiceRateLimit:
+    """A runaway automation must not hammer the provider from voice turns."""
+
+    async def test_rapid_questions_are_limited(self, monkeypatch):
+        monkeypatch.setattr(voice_module, "_RATE_LIMIT", 2)
+        agent = _agent(_hass_with_cameras("camera.one"))
+        analyze = AsyncMock(return_value="fine")
+        with patch.object(agent, "_analyze", analyze):
+            for _ in range(2):
+                turn = await agent.async_process(_user_input("what do you see?"))
+                assert turn.response.speech["plain"]["speech"] == "fine"
+            blocked = await agent.async_process(_user_input("what do you see?"))
+        assert blocked.response.speech["plain"]["speech"] == voice_module._RATE_LIMITED
+        assert analyze.await_count == 2  # the third never reached the provider
+
+    async def test_rate_limit_window_resets(self, monkeypatch):
+        monkeypatch.setattr(voice_module, "_RATE_LIMIT", 1)
+        clock = {"now": 1000.0}
+        monkeypatch.setattr(voice_module, "_monotonic", lambda: clock["now"])
+        agent = _agent(_hass_with_cameras("camera.one"))
+        analyze = AsyncMock(return_value="fine")
+        with patch.object(agent, "_analyze", analyze):
+            await agent.async_process(_user_input("what do you see?"))
+            blocked = await agent.async_process(_user_input("what do you see?"))
+            clock["now"] += voice_module._RATE_WINDOW_SECONDS + 1
+            allowed = await agent.async_process(_user_input("what do you see?"))
+        assert blocked.response.speech["plain"]["speech"] == voice_module._RATE_LIMITED
+        assert allowed.response.speech["plain"]["speech"] == "fine"
 
 
 class TestCameraFetchResilience:
