@@ -9,6 +9,7 @@ running. All routes live under `/api/v1`.
 |---|---|---|---|
 | `GET` | `/api/v1/health` | **none** (probe-safe) | Component status (`events`, `jobs`), queue depth, `ok`/`degraded` |
 | `POST` | `/api/v1/analysis-jobs` | bearer | Submit an analysis job → `202` + job id |
+| `GET` | `/api/v1/analysis-jobs` | bearer | List jobs (filter: `status`, cursor pagination) |
 | `GET` | `/api/v1/analysis-jobs/{job_id}` | bearer | Job state; on success `event_id` points at the result event |
 | `POST` | `/api/v1/events` | bearer | Ingest an event → `202`; **idempotent on `event_id`** |
 | `GET` | `/api/v1/events` | bearer | List events (filter: `source_id`, `domain`, time window, cursor pagination) |
