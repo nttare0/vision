@@ -13,6 +13,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
+from difflib import SequenceMatcher
 from types import SimpleNamespace
 from typing import Literal
 
@@ -56,14 +58,62 @@ _PROVIDER_FAILED = (
 # previous answer is replayed into the prompt as context.
 _MEMORY_MAX_CONVERSATIONS = 20
 _CONTEXT_ANSWER_CHARS = 300
+# Provider calls per window per entry: protects against runaway
+# automations without slowing down a curious human.
+_RATE_LIMIT = 20
+_RATE_WINDOW_SECONDS = 60.0
+_RATE_LIMITED = (
+    "You are asking a lot of questions right now. "
+    "Please wait about a minute and try again."
+)
+
+
+def _monotonic() -> float:
+    """Clock indirection so tests can fast-forward the rate-limit window."""
+    return time.monotonic()
+
+
+def _camera_names(hass: HomeAssistant, cameras: list[str]) -> dict[str, str]:
+    """Map camera entity ids to their searchable lowercase names."""
+    names: dict[str, str] = {}
+    for camera in cameras:
+        state = hass.states.get(camera)
+        # name without the "camera." domain prefix
+        name = camera.split(".", 1)[-1].lower().replace("_", " ").replace("-", " ")
+        if state is not None and state.attributes.get("friendly_name"):
+            name += " " + str(state.attributes["friendly_name"]).lower()
+        names[camera] = name
+    return names
+
+
+def _fuzzy_hit(token: str, name: str) -> bool:
+    """True when a token nearly matches a word of the name ("frnt" ~ "front").
+
+    Words shorter than four letters are skipped: short words produce
+    false positives ("open" ~ "one").
+    """
+    return any(
+        len(word) >= 4 and SequenceMatcher(None, token, word).ratio() >= 0.8
+        for word in name.split()
+    )
+
+
+def _decide(scores: list[tuple[int, str]]) -> str | None:
+    """Unique best score wins; a tie or all-zero means ask again."""
+    best = max((score for score, _ in scores), default=0)
+    if best == 0:
+        return None
+    winners = [camera for score, camera in scores if score == best]
+    return winners[0] if len(winners) == 1 else None
 
 
 def pick_camera(hass: HomeAssistant, text: str) -> str | None:
     """Choose the camera entity to snapshot for a spoken question.
 
-    The domain prefix and generic words do not count as a match, and a
-    tie between cameras means the question was ambiguous — ask again
-    instead of guessing.
+    The domain prefix and generic words do not count as a match, a tie
+    between cameras means the question was ambiguous — ask again instead
+    of guessing — and when exact matching finds nothing, a fuzzy pass
+    catches names mangled by speech-to-text ("frnt dor").
     """
     cameras = list(hass.states.async_entity_ids("camera"))
     if not cameras:
@@ -71,20 +121,18 @@ def pick_camera(hass: HomeAssistant, text: str) -> str | None:
     if len(cameras) == 1:
         return cameras[0]
     tokens = {t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) >= 3}
-    scores: list[tuple[int, str]] = []
-    for camera in cameras:
-        state = hass.states.get(camera)
-        # score against the name without the "camera." domain prefix
-        name = camera.split(".", 1)[-1].lower().replace("_", " ").replace("-", " ")
-        if state is not None and state.attributes.get("friendly_name"):
-            name += " " + str(state.attributes["friendly_name"]).lower()
-        score = sum(1 for token in tokens if token in name)
-        scores.append((score, camera))
-    best_score = max(score for score, _ in scores)
-    if best_score == 0:
-        return None
-    winners = [camera for score, camera in scores if score == best_score]
-    return winners[0] if len(winners) == 1 else None
+    names = _camera_names(hass, cameras)
+    exact = [
+        (sum(1 for token in tokens if token in names[camera]), camera)
+        for camera in cameras
+    ]
+    if max(score for score, _ in exact) > 0:
+        return _decide(exact)
+    fuzzy = [
+        (sum(1 for token in tokens if _fuzzy_hit(token, names[camera])), camera)
+        for camera in cameras
+    ]
+    return _decide(fuzzy)
 
 
 class _ProviderFailure(Exception):
@@ -108,6 +156,8 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
         self.entry = entry
         # conversation_id -> last successful turn (camera, question, answer)
         self._turns: dict[str, dict[str, str]] = {}
+        # timestamps of recent provider calls, for the rate limit
+        self._recent_turns: list[float] = []
 
     @property
     def supported_languages(self) -> list[str] | Literal["*"]:
@@ -131,6 +181,8 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
                 return _result(
                     user_input, _NO_CAMERA if not cameras else _ASK_CAMERA
                 )
+        if not self._take_rate_slot():
+            return _result(user_input, _RATE_LIMITED)
         try:
             answer = await asyncio.wait_for(
                 self._analyze(camera, text, context=context),
@@ -156,7 +208,13 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
         """Run one image analysis through the service pipeline."""
         from . import ServiceCallData  # local import: avoids a load-order cycle
 
-        prompt = _PROMPT_PREFIX + (f"{context} " if context else "") + text
+        prompt = (
+            _PROMPT_PREFIX
+            + f'The image is from the camera "{self._camera_name(camera)}". '
+            + "Mention this camera by name when you answer. "
+            + (f"{context} " if context else "")
+            + text
+        )
         data = {
             PROVIDER: self.entry.entry_id,
             MESSAGE: prompt,
@@ -185,6 +243,24 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
         answer = (response or {}).get("response_text")
         return str(answer) if answer else _EMPTY_ANSWER
 
+    def _take_rate_slot(self) -> bool:
+        """Consume one provider-call slot; False when the window is full."""
+        now = _monotonic()
+        self._recent_turns = [
+            t for t in self._recent_turns if now - t < _RATE_WINDOW_SECONDS
+        ]
+        if len(self._recent_turns) >= _RATE_LIMIT:
+            return False
+        self._recent_turns.append(now)
+        return True
+
+    def _camera_name(self, camera: str) -> str:
+        """Friendly name of a camera for prompts."""
+        state = self.hass.states.get(camera)
+        if state is not None and state.attributes.get("friendly_name"):
+            return str(state.attributes["friendly_name"])
+        return camera
+
     def _remember(
         self, conversation_id: str | None, camera: str, question: str, answer: str
     ) -> None:
@@ -202,11 +278,7 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
 
     def _continuation(self, last_turn: dict[str, str]) -> str:
         """Describe the previous turn so follow-up pronouns make sense."""
-        camera = last_turn["camera"]
-        name = camera
-        state = self.hass.states.get(camera)
-        if state is not None and state.attributes.get("friendly_name"):
-            name = str(state.attributes["friendly_name"])
+        name = self._camera_name(last_turn["camera"])
         answer = str(last_turn["answer"])
         if len(answer) > _CONTEXT_ANSWER_CHARS:
             answer = answer[:_CONTEXT_ANSWER_CHARS].rsplit(" ", 1)[0] + "..."
