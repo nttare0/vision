@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vision-detect"
+version = "0.1.0"
+description = "ONNX object detection + ByteTrack multi-object tracking for the vision platform"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+authors = [{ name = "nttare0" }]
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "onnxruntime>=1.20",
+    "pillow>=10",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

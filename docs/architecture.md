@@ -14,6 +14,7 @@ How Vision is put together, as built. The full design rationale lives in
 | `vision-traffic` | Traffic domain: motion detection, sequence detector, size classes, tracking, directional counting, aggregation/validation |
 | `vision-retail` | Retail domain: footfall, queue/dwell, busy periods, shelf/planogram change |
 | `vision-industrial` | Industrial domain: PPE audit, restricted zones, equipment-state change, inspection checklists |
+| `vision-detect` | ONNX detection path (optional): letterbox preprocessing, YOLO/DETR output decoders, class-aware NMS, ByteTrack multi-object tracking (Kalman + Hungarian), latency benchmark (`python -m vision_detect.benchmark`) |
 | `custom_components/llmvision` | Home Assistant integration (legacy compatibility adapter): nine services plus the voice conversation agent and TTS announcement path delegate core-first to Vision Core via `vision_core_bridge.py`, full legacy fallback on any core error |
 
 ## Data flow
