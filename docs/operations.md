@@ -42,6 +42,7 @@ python -m vision_api worker         # analysis worker
 | `VISION_RATE_LIMIT` | `120` | Requests per window; `0` disables |
 | `VISION_RATE_WINDOW` | `60` | Window seconds |
 | `VISION_WORKER_POLL` | `0.5` | Idle worker poll interval (seconds) |
+| `VISION_RETENTION_DAYS` | `0` (off) | Days to keep events, terminal jobs, audit rows and unreferenced media; the worker sweeps daily when set |
 | `VISION_DETECTION_MODEL` | — | Local `.onnx` model path; unset = VLM path for `detect` tasks (requires `vision-detect`) |
 | `VISION_DETECTION_LAYOUT` | `yolo` | Output head: `yolo` \| `detr` (RF-DETR) |
 | `VISION_DETECTION_LABELS` | COCO-80 | Comma-separated class names in model order |
