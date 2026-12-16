@@ -26,7 +26,7 @@ from homeassistant.components.conversation import (
     async_unset_agent,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import intent
 
@@ -65,6 +65,10 @@ _RATE_WINDOW_SECONDS = 60.0
 _RATE_LIMITED = (
     "You are asking a lot of questions right now. "
     "Please wait about a minute and try again."
+)
+# What the announce service asks when the automation supplies no question.
+_ANNOUNCE_QUESTION_DEFAULT = (
+    "Describe what you see and any activity worth announcing."
 )
 
 
@@ -148,6 +152,114 @@ def _result(user_input: ConversationInput, speech: str) -> ConversationResult:
     )
 
 
+def _camera_name(hass: HomeAssistant, camera: str) -> str:
+    """Friendly name of a camera for prompts."""
+    state = hass.states.get(camera)
+    if state is not None and state.attributes.get("friendly_name"):
+        return str(state.attributes["friendly_name"])
+    return camera
+
+
+async def analyze_camera(
+    hass: HomeAssistant, entry_id: str, camera: str, text: str, context: str = ""
+) -> str:
+    """Run one image analysis through the service pipeline."""
+    from . import ServiceCallData  # local import: avoids a load-order cycle
+
+    prompt = (
+        _PROMPT_PREFIX
+        + f'The image is from the camera "{_camera_name(hass, camera)}". '
+        + "Mention this camera by name when you answer. "
+        + (f"{context} " if context else "")
+        + text
+    )
+    data = {
+        PROVIDER: entry_id,
+        MESSAGE: prompt,
+        IMAGE_ENTITY: [camera],
+    }
+    call = ServiceCallData(SimpleNamespace(data=data))
+    request = Request(
+        hass=hass,
+        message=call.message,
+        max_tokens=call.max_tokens,
+        temperature=call.temperature,
+    )
+    processor = MediaProcessor(hass, request)
+    request = await processor.add_images(
+        image_entities=[camera],
+        image_paths=None,
+        target_width=call.target_width,
+        include_filename=call.include_filename,
+        expose_images=call.expose_images,
+    )
+    try:
+        response = await request.call(call)
+    except ServiceValidationError as exc:
+        _LOGGER.warning("voice provider call failed: %s", exc)
+        raise _ProviderFailure(str(exc)) from exc
+    answer = (response or {}).get("response_text")
+    return str(answer) if answer else _EMPTY_ANSWER
+
+
+def _default_tts_engine(hass: HomeAssistant) -> str | None:
+    """First configured TTS entity when the caller did not pick one."""
+    engines = hass.states.async_entity_ids("tts")
+    return engines[0] if engines else None
+
+
+async def async_announce(
+    hass: HomeAssistant,
+    entry_id: str | None,
+    camera: str | None,
+    question: str | None,
+    tts_entity: str | None = None,
+    context: Context | None = None,
+) -> None:
+    """Analyze a camera and speak the answer through Home Assistant's TTS.
+
+    Backs the llmvision.announce service: automations call it after an
+    event and the result is read aloud instead of only landing in logs.
+    """
+    if not entry_id:
+        raise ServiceValidationError(
+            "A provider configuration is required to announce."
+        )
+    if not camera:
+        raise ServiceValidationError("A camera entity is required to announce.")
+    try:
+        answer = await asyncio.wait_for(
+            analyze_camera(
+                hass, entry_id, camera, question or _ANNOUNCE_QUESTION_DEFAULT
+            ),
+            timeout=VOICE_TIMEOUT_SECONDS,
+        )
+    except ServiceValidationError:
+        # Camera messages are already user-facing
+        raise
+    except _ProviderFailure as exc:
+        raise ServiceValidationError(_PROVIDER_FAILED) from exc
+    except (asyncio.TimeoutError, TimeoutError) as exc:
+        raise ServiceValidationError(_TOO_LONG) from exc
+    engine = tts_entity or _default_tts_engine(hass)
+    if not engine:
+        raise ServiceValidationError(
+            "No text-to-speech engine is available. Configure a TTS engine "
+            "or pass tts_entity with this call."
+        )
+    if not hass.services.has_service("tts", "tts.speak"):
+        raise ServiceValidationError(
+            "The Home Assistant text-to-speech service is unavailable."
+        )
+    await hass.services.async_call(
+        "tts",
+        "tts.speak",
+        {"entity_id": engine, "message": answer},
+        blocking=True,
+        context=context,
+    )
+
+
 class LLMVisionConversationAgent(AbstractConversationAgent):
     """Answer questions about camera images with the configured provider."""
 
@@ -206,42 +318,9 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
 
     async def _analyze(self, camera: str, text: str, context: str = "") -> str:
         """Run one image analysis through the service pipeline."""
-        from . import ServiceCallData  # local import: avoids a load-order cycle
-
-        prompt = (
-            _PROMPT_PREFIX
-            + f'The image is from the camera "{self._camera_name(camera)}". '
-            + "Mention this camera by name when you answer. "
-            + (f"{context} " if context else "")
-            + text
+        return await analyze_camera(
+            self.hass, self.entry.entry_id, camera, text, context
         )
-        data = {
-            PROVIDER: self.entry.entry_id,
-            MESSAGE: prompt,
-            IMAGE_ENTITY: [camera],
-        }
-        call = ServiceCallData(SimpleNamespace(data=data))
-        request = Request(
-            hass=self.hass,
-            message=call.message,
-            max_tokens=call.max_tokens,
-            temperature=call.temperature,
-        )
-        processor = MediaProcessor(self.hass, request)
-        request = await processor.add_images(
-            image_entities=[camera],
-            image_paths=None,
-            target_width=call.target_width,
-            include_filename=call.include_filename,
-            expose_images=call.expose_images,
-        )
-        try:
-            response = await request.call(call)
-        except ServiceValidationError as exc:
-            _LOGGER.warning("voice provider call failed: %s", exc)
-            raise _ProviderFailure(str(exc)) from exc
-        answer = (response or {}).get("response_text")
-        return str(answer) if answer else _EMPTY_ANSWER
 
     def _take_rate_slot(self) -> bool:
         """Consume one provider-call slot; False when the window is full."""
@@ -253,13 +332,6 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
             return False
         self._recent_turns.append(now)
         return True
-
-    def _camera_name(self, camera: str) -> str:
-        """Friendly name of a camera for prompts."""
-        state = self.hass.states.get(camera)
-        if state is not None and state.attributes.get("friendly_name"):
-            return str(state.attributes["friendly_name"])
-        return camera
 
     def _remember(
         self, conversation_id: str | None, camera: str, question: str, answer: str
@@ -278,7 +350,7 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
 
     def _continuation(self, last_turn: dict[str, str]) -> str:
         """Describe the previous turn so follow-up pronouns make sense."""
-        name = self._camera_name(last_turn["camera"])
+        name = _camera_name(self.hass, last_turn["camera"])
         answer = str(last_turn["answer"])
         if len(answer) > _CONTEXT_ANSWER_CHARS:
             answer = answer[:_CONTEXT_ANSWER_CHARS].rsplit(" ", 1)[0] + "..."

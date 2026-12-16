@@ -712,3 +712,39 @@ get_events:
       default: true
       selector:
         boolean:
+announce:
+  name: Announce
+  description: Analyze a camera and speak the result with text-to-speech
+  fields:
+    provider:
+      name: Provider
+      description: 'Configuration to use'
+      required: true
+      selector:
+        config_entry:
+          integration: llmvision
+    camera:
+      name: Camera
+      description: 'Camera to snapshot and describe'
+      required: true
+      example: 'camera.front_door'
+      selector:
+        entity:
+          domain: ["camera"]
+    message:
+      name: Question
+      required: false
+      description: 'What to ask about the camera image'
+      example: 'Describe what you see'
+      default: 'Describe what you see and any activity worth announcing.'
+      selector:
+        text:
+          multiline: false
+    tts_entity:
+      name: Text-to-Speech Entity
+      required: false
+      description: 'TTS engine to speak with. Defaults to the first configured engine.'
+      example: 'tts.google_en_com'
+      selector:
+        entity:
+          domain: ["tts"]
