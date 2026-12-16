@@ -471,3 +471,33 @@ class TestDetectPath:
         event = event_from_result(_request(task="detect", media=["asset://x"]), result)
         assert event.detections == [det]
         assert event.asset_refs == ["asset://x"]
+
+
+def test_error_category_maps_every_exception_class():
+    from vision_core.media import MediaError
+    from vision_core.providers.errors import (
+        AuthenticationError,
+        InvalidResponseError,
+        ProviderError,
+        ProviderTimeoutError,
+        RateLimitError,
+        ServerError,
+        UnsupportedFeatureError,
+    )
+
+    cases = [
+        (AuthenticationError("x"), "authentication"),
+        (RateLimitError("x"), "rate_limit"),
+        (ProviderTimeoutError("x"), "timeout"),
+        (ServerError("x"), "server"),
+        (InvalidResponseError("x"), "invalid_response"),
+        (UnsupportedFeatureError("x"), "unsupported"),
+        (MediaError("x"), "invalid_request"),
+        (ValueError("x"), "invalid_request"),
+        (KeyError("k"), "invalid_request"),
+        (TypeError("t"), "invalid_request"),
+        (ProviderError("x"), "provider"),
+        (RuntimeError("x"), "internal"),
+    ]
+    for exc, expected in cases:
+        assert error_category(exc) == expected, type(exc).__name__

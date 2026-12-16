@@ -413,3 +413,32 @@ class TestDeploymentHardening:
         assert mode == "wal"  # rebind re-applies the deployment pragmas
         await store.submit(AnalysisJob(source_id="s", task="after-restore"))
         assert await store.count() == 2
+
+
+class TestStorageEdges:
+    async def test_event_list_filters_by_domain(self, tmp_path):
+        repo = SqliteEventRepository(tmp_path / "events.db")
+        await repo.add(make_event(event_id="d1", domain="traffic"))
+        await repo.add(make_event(event_id="d2", domain="retail"))
+        traffic = await repo.list(EventFilter(domain="traffic"))
+        assert [e.event_id for e in traffic] == ["d1"]
+
+    async def test_naive_datetimes_are_stored_as_utc(self, tmp_path):
+        repo = SqliteEventRepository(tmp_path / "events.db")
+        naive = make_event(
+            event_id="naive", started_at=datetime(2026, 6, 1, 8, 30, 0)
+        )
+        await repo.add(naive)
+        stored = await repo.get("naive")
+        assert stored is not None
+        assert stored.started_at.tzinfo is not None
+        assert stored.started_at.utcoffset() == timedelta(0)
+
+    def test_job_store_context_manager_closes_and_reopens(self, tmp_path):
+        path = tmp_path / "jobs.db"
+        with SqliteJobStore(path) as store:
+            assert store._conn is not None
+        # a fresh store on the same file still works after close()
+        fresh = SqliteJobStore(path)
+        assert fresh._conn is not None
+        fresh.close()

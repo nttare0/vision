@@ -340,3 +340,93 @@ class TestJobCount:
         await store.update(job)
         assert await store.count(JobStatus.QUEUED) == 0
         assert await store.count(JobStatus.SUCCEEDED) == 1
+
+
+# --------------------------------------------------------------------------- #
+# Composition root: env wiring (detector on/off) + CLI entry points
+# --------------------------------------------------------------------------- #
+class TestRuntimeWiring:
+    ENV = {
+        "VISION_API_TOKEN": "t",
+        "VISION_PROVIDER": "mock",
+    }
+
+    def _env(self, tmp_path, **extra):
+        env = dict(self.ENV)
+        env["VISION_DATA_DIR"] = str(tmp_path / "data")
+        env.update(extra)
+        return env
+
+    def test_worker_without_detection_model_has_no_detector(self, tmp_path):
+        from vision_api.runtime import build_worker_from_env
+
+        worker = build_worker_from_env(self._env(tmp_path))
+        assert worker._detector is None
+
+    def test_worker_with_detection_model_wires_pipeline(self, tmp_path):
+        from vision_api.runtime import build_worker_from_env
+
+        model = Path(REPO_ROOT) / "tests" / "fixtures" / "toy_yolo.onnx"
+        worker = build_worker_from_env(
+            self._env(
+                tmp_path,
+                VISION_DETECTION_MODEL=str(model),
+                VISION_DETECTION_LAYOUT="yolo",
+                VISION_DETECTION_LABELS="person,car,dog",
+                VISION_DETECTION_INPUT_SIZE="320",
+                VISION_DETECTION_CONF="0.4",
+            )
+        )
+        assert worker._detector is not None
+        inner = worker._detector.detector
+        assert inner.layout == "yolo"
+        assert inner.labels == ["person", "car", "dog"]
+        assert inner._input_size == 320
+        assert inner.conf_threshold == 0.4
+        assert worker._detector.model_name == "toy_yolo.onnx"
+
+    def test_detection_model_without_package_fails_clearly(self, tmp_path, monkeypatch):
+        import sys
+
+        from vision_api.runtime import build_worker_from_env
+
+        monkeypatch.setitem(sys.modules, "vision_detect", None)
+        with pytest.raises(RuntimeError, match="vision-detect"):
+            build_worker_from_env(
+                self._env(tmp_path, VISION_DETECTION_MODEL="/anywhere/m.onnx")
+            )
+
+    def test_serve_cli_runs_uvicorn(self, monkeypatch, tmp_path):
+        from vision_api import runtime
+
+        captured = {}
+
+        class FakeUvicorn:
+            @staticmethod
+            def run(app, host, port):  # noqa: ANN001
+                captured.update(host=host, port=port)
+
+        monkeypatch.setitem(sys.modules, "uvicorn", FakeUvicorn)
+        monkeypatch.setenv("VISION_API_TOKEN", "cli-token")
+        monkeypatch.setenv("VISION_PROVIDER", "mock")
+        monkeypatch.setenv("VISION_DATA_DIR", str(tmp_path / "data"))
+        runtime.main(["serve", "--port", "8123"])
+        assert captured == {"host": "0.0.0.0", "port": 8123}
+
+    def test_worker_cli_reads_poll_and_stale_env(self, monkeypatch, tmp_path):
+        from vision_api import runtime
+
+        ran = {}
+
+        async def fake_loop(worker, *, poll_interval, stale_after, **kwargs):
+            ran.update(poll=poll_interval, stale=stale_after)
+            return 0
+
+        monkeypatch.setattr(runtime, "worker_loop", fake_loop)
+        monkeypatch.setenv("VISION_API_TOKEN", "cli-token")
+        monkeypatch.setenv("VISION_PROVIDER", "mock")
+        monkeypatch.setenv("VISION_DATA_DIR", str(tmp_path / "data"))
+        monkeypatch.setenv("VISION_WORKER_POLL", "1.5")
+        monkeypatch.setenv("VISION_WORKER_STALE_AFTER", "60")
+        runtime.main(["worker"])
+        assert ran == {"poll": 1.5, "stale": 60.0}
