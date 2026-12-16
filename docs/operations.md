@@ -33,7 +33,8 @@ python -m vision_api worker         # analysis worker
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `VISION_API_TOKEN` | *(required for serve)* | Bearer token for every API route |
+| `VISION_API_TOKEN` | *(required for serve)* | Bearer token for every API route (acts as `admin`) |
+| `VISION_API_TOKENS` | — | JSON list of `{"token","role","name"}` — scoped tokens (`reader`/`writer`/`admin`) |
 | `VISION_DATA_DIR` | `./data` | SQLite databases + media (compose: `/data`) |
 | `VISION_PROVIDER` | `mock` | `mock` \| `openai` \| `anthropic` |
 | `VISION_API_KEY` | — | Provider key (ignored by `mock`) |
