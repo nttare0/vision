@@ -6,6 +6,8 @@ import dataclasses
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
+import pytest
+
 from homeassistant.components.conversation import ConversationInput
 from homeassistant.core import Context
 
@@ -238,6 +240,135 @@ class TestAnalyzePipeline:
             result = await agent.async_process(_user_input("what do you see?"))
         assert result.response.speech["plain"]["speech"] == "a dog on the sofa"
         assert result.conversation_id == "conv-1"
+
+    async def test_provider_failure_gets_a_friendly_line(self):
+        """Provider errors carry internals — the user hears a clean answer."""
+        from homeassistant.exceptions import ServiceValidationError
+
+        record = {}
+        agent = _agent(_hass_with_cameras("camera.front_door"))
+        req_patch, proc_patch = self._fakes(record)
+        with req_patch, proc_patch, patch.object(
+            _FakeRequest,
+            "call",
+            AsyncMock(
+                side_effect=ServiceValidationError(
+                    "Cannot connect to host ollama.local:11434"
+                )
+            ),
+        ):
+            result = await agent.async_process(_user_input("what do you see?"))
+        speech = result.response.speech["plain"]["speech"]
+        assert speech == voice_module._PROVIDER_FAILED
+        assert "ollama" not in speech  # internals are never spoken
+
+    async def test_camera_phase_error_stays_verbatim_through_analyze(self):
+        """Only the provider call is translated; camera messages pass on."""
+        from homeassistant.exceptions import ServiceValidationError
+
+        record = {}
+        agent = _agent(_hass_with_cameras("camera.front_door"))
+        req_patch, proc_patch = self._fakes(record)
+        with req_patch, proc_patch, patch.object(
+            _FakeProcessor,
+            "add_images",
+            AsyncMock(
+                side_effect=ServiceValidationError(
+                    "No cameras available - all cameras offline or unavailable"
+                )
+            ),
+        ):
+            with pytest.raises(
+                ServiceValidationError, match="No cameras available"
+            ):
+                await agent._analyze("camera.front_door", "hello")
+
+
+class TestCameraFetchResilience:
+    """One broken camera must not sink the batch; an all-broken batch fails
+    with the message the voice agent speaks verbatim."""
+
+    @staticmethod
+    def _processor(hass, fetch):
+        from custom_components.llmvision.media_handlers import MediaProcessor
+
+        request = Mock()
+        with patch(
+            "custom_components.llmvision.media_handlers.async_get_clientsession",
+            return_value=Mock(),
+        ):
+            processor = MediaProcessor(hass, request)
+        processor._fetch = fetch  # type: ignore[method-assign]
+        return processor, request
+
+    @staticmethod
+    def _give_pictures(hass, *entity_ids: str) -> None:
+        for entity_id in entity_ids:
+            hass.states.get(entity_id).attributes["entity_picture"] = (
+                f"/api/camera_proxy/{entity_id}"
+            )
+
+    @staticmethod
+    def _patches():
+        return (
+            patch(
+                "custom_components.llmvision.media_handlers.get_url",
+                return_value="http://home.local",
+            ),
+            patch(
+                "custom_components.llmvision.media_handlers.MediaProcessor.resize_image",
+                AsyncMock(return_value="base64-frame"),
+            ),
+        )
+
+    async def test_one_broken_camera_does_not_sink_the_others(self):
+        hass = _hass_with_cameras("camera.bad", "camera.good")
+        self._give_pictures(hass, "camera.bad", "camera.good")
+        attempted: list[str] = []
+
+        async def fetch(url, **kwargs):
+            attempted.append(url)
+            if "camera.bad" in url:
+                raise OSError("connection refused")
+            return b"frame-bytes"
+
+        processor, request = self._processor(hass, fetch)
+        url_patch, resize_patch = self._patches()
+        with url_patch, resize_patch:
+            result = await processor.add_images(
+                image_entities=["camera.bad", "camera.good"],
+                image_paths=None,
+                target_width=3840,
+                include_filename=False,
+                expose_images=False,
+            )
+        assert result is request
+        assert len(attempted) == 2  # the good camera was still tried
+        request.add_frame.assert_called_once()  # ...and produced a frame
+
+    async def test_all_cameras_broken_raises_the_spoken_message(self):
+        from homeassistant.exceptions import ServiceValidationError
+
+        hass = _hass_with_cameras("camera.bad")
+        self._give_pictures(hass, "camera.bad")
+
+        async def fetch(url, **kwargs):
+            raise OSError("connection refused")
+
+        processor, _request = self._processor(hass, fetch)
+        url_patch, resize_patch = self._patches()
+        with url_patch, resize_patch:
+            with pytest.raises(
+                ServiceValidationError,
+                match="No cameras available - all cameras offline",
+            ):
+                await processor.add_images(
+                    image_entities=["camera.bad"],
+                    image_paths=None,
+                    target_width=3840,
+                    include_filename=False,
+                    expose_images=False,
+                )
 
 
 class TestEntryWiring:

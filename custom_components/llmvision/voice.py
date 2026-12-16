@@ -48,6 +48,10 @@ _ASK_CAMERA = "I found several cameras — please say which camera you mean."
 _ANALYSIS_FAILED = "Sorry, I could not analyze the camera image right now."
 _TOO_LONG = "The camera analysis took too long — please try again."
 _EMPTY_ANSWER = "I looked at the camera but got no description back."
+_PROVIDER_FAILED = (
+    "Sorry, I could not get a reply from the AI service. "
+    "Please check that it is configured and running."
+)
 
 
 def pick_camera(hass: HomeAssistant, text: str) -> str | None:
@@ -77,6 +81,10 @@ def pick_camera(hass: HomeAssistant, text: str) -> str | None:
         return None
     winners = [camera for score, camera in scores if score == best_score]
     return winners[0] if len(winners) == 1 else None
+
+
+class _ProviderFailure(Exception):
+    """The provider call failed; its raw error must not be spoken aloud."""
 
 
 def _result(user_input: ConversationInput, speech: str) -> ConversationResult:
@@ -118,6 +126,10 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
         except ServiceValidationError as exc:
             # Camera offline / no image — the message is already user-facing
             return _result(user_input, str(exc))
+        except _ProviderFailure:
+            # Provider/config errors carry internals (codes, URLs) — answer
+            # with a friendly line instead of speaking them.
+            return _result(user_input, _PROVIDER_FAILED)
         except (asyncio.TimeoutError, TimeoutError):
             return _result(user_input, _TOO_LONG)
         except Exception:  # noqa: BLE001 - a failed analysis must still answer
@@ -149,7 +161,11 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
             include_filename=call.include_filename,
             expose_images=call.expose_images,
         )
-        response = await request.call(call)
+        try:
+            response = await request.call(call)
+        except ServiceValidationError as exc:
+            _LOGGER.warning("voice provider call failed: %s", exc)
+            raise _ProviderFailure(str(exc)) from exc
         answer = (response or {}).get("response_text")
         return str(answer) if answer else _EMPTY_ANSWER
 
