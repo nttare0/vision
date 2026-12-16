@@ -200,6 +200,30 @@ class AnalysisWorker:
             now=now,
         )
 
+    def detector_status(self) -> dict:
+        """Local detector configuration for health/diagnostics (no I/O).
+
+        ``enabled`` is False when the worker runs provider-only; when a
+        detector is wired, ``model``/``layout``/``model_path`` describe
+        it (missing attributes on structural detectors are omitted).
+        """
+        if self._detector is None:
+            return {"enabled": False}
+        status: dict = {
+            "enabled": True,
+            "model": getattr(self._detector, "model_name", None),
+        }
+        # DetectionPipeline wraps the OnnxDetector; plain detectors are
+        # described directly (SupportsDetection is structural).
+        inner = getattr(self._detector, "detector", None) or self._detector
+        model_path = getattr(inner, "model_path", None)
+        layout = getattr(inner, "layout", None)
+        if model_path is not None:
+            status["model_path"] = str(model_path)
+        if layout is not None:
+            status["layout"] = layout
+        return status
+
     async def submit(
         self, request: AnalysisRequest, *, idempotency_key: str | None = None
     ) -> AnalysisJob:

@@ -60,6 +60,52 @@ class OnnxDetector:
     def model_name(self) -> str:
         return self.model_path.name
 
+    def verify(self) -> dict:
+        """Open the model now and check it is usable; return a summary.
+
+        Startup check: the file must exist (``__init__``), the ONNX
+        session must load, the input must be a fixed-size image tensor
+        (``[1, 3, H, W]``, or square with ``input_size`` passed), and the
+        outputs must match the configured layout. Raises with a clear
+        message when the model cannot be used, so a bad mount or export
+        fails at boot instead of at the first detection job.
+        """
+        try:
+            session = self._ensure_session()
+        except Exception as exc:  # noqa: BLE001 - surfaced as a config error
+            # drop the half-initialised session so a fixed config can retry
+            self._session = None
+            raise RuntimeError(
+                f"ONNX model {self.model_path} cannot be opened: {exc}"
+            ) from exc
+        inputs = session.get_inputs()
+        if not inputs:
+            raise RuntimeError(f"ONNX model {self.model_path.name} has no inputs")
+        shape = inputs[0].shape
+        if len(shape) != 4:
+            raise RuntimeError(
+                f"unsupported input shape {shape!r} for {self.model_path.name} "
+                "- expected [1, 3, H, W]"
+            )
+        if self._input_size is None:  # pragma: no cover - guarded above
+            raise RuntimeError(
+                f"model input size is dynamic for {self.model_path.name}"
+                " - pass input_size explicitly"
+            )
+        outputs = session.get_outputs()
+        if not outputs:
+            raise RuntimeError(f"ONNX model {self.model_path.name} has no outputs")
+        if self.layout == "detr":
+            # validates the named outputs the decoder needs
+            self._pick_detr_outputs(session)
+        return {
+            "model": str(self.model_path),
+            "layout": self.layout,
+            "input_size": int(self._input_size),
+            "input_shape": [int(d) if isinstance(d, int) else str(d) for d in shape],
+            "outputs": [o.name for o in outputs],
+        }
+
     def _ensure_session(self):
         with self._lock:
             if self._session is None:

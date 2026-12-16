@@ -1,11 +1,15 @@
 # Local-only deployment (blueprint §9.3): API + worker + SQLite on one host.
 #   cp deploy/env.example .env  (set VISION_API_TOKEN, keys)
 #   docker compose -f deploy/docker-compose.local.yml up --build
+# The worker image includes the optional detection profile
+# (vision-detect + onnxruntime); detection activates only when
+# VISION_DETECTION_MODEL is set (mount weights via VISION_MODELS_DIR).
 services:
   api:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      target: api
     image: vision-platform:local
     environment:
       VISION_API_TOKEN: ${VISION_API_TOKEN:?set VISION_API_TOKEN in .env}
@@ -32,7 +36,11 @@ services:
     restart: unless-stopped
 
   worker:
-    image: vision-platform:local
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: detect
+    image: vision-platform:detect
     command: ["python", "-m", "vision_api", "worker"]
     environment:
       VISION_DATA_DIR: /data
@@ -41,8 +49,15 @@ services:
       VISION_MODEL: ${VISION_MODEL:-}
       VISION_BASE_URL: ${VISION_BASE_URL:-}
       VISION_WORKER_POLL: ${VISION_WORKER_POLL:-0.5}
+      # Local ONNX detection (empty model = detector off; see env.example)
+      VISION_DETECTION_MODEL: ${VISION_DETECTION_MODEL:-}
+      VISION_DETECTION_LAYOUT: ${VISION_DETECTION_LAYOUT:-}
+      VISION_DETECTION_LABELS: ${VISION_DETECTION_LABELS:-}
+      VISION_DETECTION_INPUT_SIZE: ${VISION_DETECTION_INPUT_SIZE:-}
+      VISION_DETECTION_CONF: ${VISION_DETECTION_CONF:-}
     volumes:
       - vision-data:/data
+      - ${VISION_MODELS_DIR:-./models}:/models:ro
     depends_on:
       api:
         condition: service_healthy

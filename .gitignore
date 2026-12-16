@@ -27,5 +27,9 @@ env/
 # Local runtime data (default VISION_DATA_DIR)
 /data/
 
+# Local model weights (VISION_MODELS_DIR default) and package builds
+/models/
+dist/
+
 # Editable-install metadata
 *.egg-info/

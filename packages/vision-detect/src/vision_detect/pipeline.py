@@ -24,6 +24,10 @@ class DetectionPipeline:
     def model_name(self) -> str:
         return self.detector.model_name
 
+    def verify(self) -> dict:
+        """Eager startup check — see ``OnnxDetector.verify``."""
+        return self.detector.verify()
+
     def detect(self, data: bytes, *, frame_id: str) -> list[Detection]:
         """Decode image bytes, run inference, attach track ids."""
         try:
