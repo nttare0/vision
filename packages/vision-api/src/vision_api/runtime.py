@@ -106,6 +106,36 @@ def _build_stores(env: Mapping[str, str]):
     return jobs, events, audit, media
 
 
+def _build_detector(env: Mapping[str, str]):
+    """Optional ONNX detection pipeline (None unless configured).
+
+    ``VISION_DETECTION_MODEL`` points at a local ``.onnx`` file; the
+    vision-detect package (onnxruntime + scipy) must be installed when
+    it is set. Everything else has sensible defaults.
+    """
+    model = (env.get("VISION_DETECTION_MODEL") or "").strip()
+    if not model:
+        return None
+    try:
+        from vision_detect import ByteTracker, DetectionPipeline, OnnxDetector
+    except ImportError as exc:
+        raise RuntimeError(
+            "VISION_DETECTION_MODEL is set but vision-detect is not installed "
+            "(pip install -e packages/vision-detect)"
+        ) from exc
+    labels_raw = (env.get("VISION_DETECTION_LABELS") or "").strip()
+    labels = [part.strip() for part in labels_raw.split(",") if part.strip()] or None
+    size_raw = (env.get("VISION_DETECTION_INPUT_SIZE") or "").strip()
+    detector = OnnxDetector(
+        model,
+        layout=(env.get("VISION_DETECTION_LAYOUT") or "yolo").strip(),
+        labels=labels,
+        input_size=int(size_raw) if size_raw else None,
+        conf_threshold=float(env.get("VISION_DETECTION_CONF") or 0.35),
+    )
+    return DetectionPipeline(detector, tracker=ByteTracker())
+
+
 def build_worker_from_env(env: Mapping[str, str] | None = None) -> AnalysisWorker:
     """Wire the analysis worker (shared data directory with the API)."""
     resolved = _env(env)
@@ -115,6 +145,7 @@ def build_worker_from_env(env: Mapping[str, str] | None = None) -> AnalysisWorke
         jobs=jobs,
         events=events,
         media=media,
+        detector=_build_detector(resolved),
     )
 
 

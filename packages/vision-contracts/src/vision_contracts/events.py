@@ -8,6 +8,8 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
+from .detections import Detection
+
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -45,4 +47,5 @@ class Event(BaseModel):
     summary: str = ""
     metrics: dict[str, float | int] = Field(default_factory=dict)
     asset_refs: list[str] = Field(default_factory=list)
+    detections: list[Detection] = Field(default_factory=list)
     provenance: Provenance

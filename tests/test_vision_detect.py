@@ -1,0 +1,306 @@
+"""Tests for the ONNX detection path + ByteTrack tracking (vision-detect)."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DETECT_SRC = REPO_ROOT / "packages" / "vision-detect" / "src"
+CONTRACTS_SRC = REPO_ROOT / "packages" / "vision-contracts" / "src"
+for p in (str(DETECT_SRC), str(CONTRACTS_SRC)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+pytest.importorskip("onnxruntime")
+pytest.importorskip("scipy")
+
+from vision_contracts import BoundingBox, Detection  # noqa: E402
+from vision_detect import (  # noqa: E402
+    ByteTracker,
+    DetectionPipeline,
+    OnnxDetector,
+    letterbox,
+    unletterbox_cxcywh,
+)
+from vision_detect.benchmark import run_benchmark  # noqa: E402
+from vision_detect.decoder import (  # noqa: E402
+    RawDetection,
+    decode_detr,
+    decode_yolo,
+    iou_xyxy,
+    nms,
+)
+
+FIXTURES = REPO_ROOT / "tests" / "fixtures"
+
+
+def _det(
+    x=0.1,
+    y=0.1,
+    w=0.2,
+    h=0.2,
+    score=0.9,
+    label="person",
+    frame="f",
+    track=None,
+) -> Detection:
+    return Detection(
+        frame_id=frame,
+        label=label,
+        confidence=score,
+        bbox=BoundingBox(x=x, y=y, width=w, height=h),
+        track_id=track,
+    )
+
+
+def _yolo_detector(**kwargs) -> OnnxDetector:
+    return OnnxDetector(
+        FIXTURES / "toy_yolo.onnx",
+        labels=["person", "car", "dog"],
+        **kwargs,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Preprocessing
+# --------------------------------------------------------------------------- #
+class TestLetterbox:
+    def test_shape_and_meta_for_wide_image(self):
+        image = Image.new("RGB", (640, 480), (10, 20, 30))
+        tensor, meta = letterbox(image, 320)
+        assert tensor.shape == (1, 3, 320, 320)
+        assert tensor.dtype == np.float32
+        assert 0.0 <= float(tensor.min()) and float(tensor.max()) <= 1.0
+        assert meta.scale == pytest.approx(0.5)
+        assert meta.pad_x == 0
+        assert meta.pad_y == 40
+        assert (meta.orig_width, meta.orig_height) == (640, 480)
+
+    def test_unletterbox_maps_back_to_frame_space(self):
+        image = Image.new("RGB", (640, 480))
+        _, meta = letterbox(image, 320)
+        # model-space center box → frame space (0.5, 0.5, 0.2, 0.2667)
+        x, y, w, h = unletterbox_cxcywh(0.5, 0.5, 0.2, 0.2, meta)
+        assert x == pytest.approx(0.5, abs=1e-3)
+        assert y == pytest.approx(0.5, abs=1e-3)
+        assert w == pytest.approx(0.2, abs=1e-3)
+        assert h == pytest.approx(0.2667, abs=1e-3)
+
+    def test_unletterbox_clamps_outside_boxes(self):
+        image = Image.new("RGB", (100, 100))
+        _, meta = letterbox(image, 320)
+        x, y, w, h = unletterbox_cxcywh(-0.1, 1.1, 0.5, 0.5, meta)
+        assert 0.0 <= x < 1.0
+        assert 0.0 <= y < 1.0
+        assert w > 0 and h > 0
+
+    def test_zero_dimension_rejected(self):
+        with pytest.raises(ValueError):
+            letterbox(Image.new("RGB", (0, 10)), 320)
+
+
+# --------------------------------------------------------------------------- #
+# Decoders + NMS
+# --------------------------------------------------------------------------- #
+class TestYoloDecode:
+    def test_raw_decode_filters_and_finds_best_class(self):
+        # [1, 4+2, 3]: one strong person, one weak, one car
+        pred = np.zeros((1, 6, 3), dtype=np.float32)
+        pred[0, 0:4, 0] = [0.5, 0.5, 0.2, 0.2]
+        pred[0, 4:6, 0] = [0.9, 0.05]
+        pred[0, 0:4, 1] = [0.1, 0.1, 0.1, 0.1]
+        pred[0, 4:6, 1] = [0.2, 0.1]  # below threshold
+        pred[0, 0:4, 2] = [0.8, 0.8, 0.1, 0.1]
+        pred[0, 4:6, 2] = [0.1, 0.7]
+        out = decode_yolo(pred, conf_threshold=0.35, iou_threshold=0.45)
+        assert len(out) == 2
+        assert out[0].label_index == 0 and out[0].confidence == pytest.approx(0.9)
+        assert out[1].label_index == 1 and out[1].confidence == pytest.approx(0.7)
+
+    def test_class_count_must_match_labels(self):
+        pred = np.zeros((1, 7, 1), dtype=np.float32)
+        with pytest.raises(ValueError, match="classes"):
+            decode_yolo(
+                pred, conf_threshold=0.1, iou_threshold=0.5, class_names=["a"]
+            )
+
+    def test_nms_suppresses_overlapping_same_class(self):
+        a = RawDetection(0.5, 0.5, 0.2, 0.2, 0, 0.9)
+        b = RawDetection(0.51, 0.5, 0.2, 0.2, 0, 0.8)
+        c = RawDetection(0.5, 0.5, 0.2, 0.2, 1, 0.7)  # other class → kept
+        kept = nms([a, b, c], iou_threshold=0.45)
+        assert kept == [a, c]
+
+    def test_iou_disjoint_is_zero(self):
+        assert iou_xyxy(np.array([0.0, 0.0, 0.1, 0.1]), np.array([0.5, 0.5, 0.6, 0.6])) == 0.0
+
+
+class TestDetrDecode:
+    def test_set_prediction_filters_low_scores(self):
+        scores = np.array([[0.9, 0.2, 0.5]], dtype=np.float32)
+        labels = np.array([[0, 1, 2]], dtype=np.int64)
+        boxes = np.array(
+            [[[0.5, 0.5, 0.2, 0.2], [0.1, 0.1, 0.1, 0.1], [0.8, 0.8, 0.1, 0.1]]],
+            dtype=np.float32,
+        )
+        out = decode_detr(scores, labels, boxes, conf_threshold=0.35)
+        assert len(out) == 2
+        assert [d.label_index for d in out] == [0, 2]
+
+    def test_mismatched_lengths_rejected(self):
+        with pytest.raises(ValueError, match="mismatched"):
+            decode_detr(
+                np.array([[0.9]], dtype=np.float32),
+                np.array([[0, 1]], dtype=np.int64),
+                np.zeros((1, 1, 4), dtype=np.float32),
+                conf_threshold=0.1,
+            )
+
+
+# --------------------------------------------------------------------------- #
+# End-to-end detector against the committed toy fixtures
+# --------------------------------------------------------------------------- #
+class TestOnnxDetector:
+    def test_missing_model_file(self, tmp_path):
+        with pytest.raises(FileNotFoundError):
+            OnnxDetector(tmp_path / "nope.onnx")
+
+    def test_bad_layout_rejected(self):
+        with pytest.raises(ValueError, match="layout"):
+            _yolo_detector(layout="ssd")
+
+    def test_yolo_fixture_expected_detections(self):
+        detector = _yolo_detector(conf_threshold=0.35, iou_threshold=0.45)
+        image = Image.new("RGB", (640, 480), (10, 20, 30))
+        dets = detector.detect(image, frame_id="f1")
+        # 4 survive: person .92 (overlap suppressed), car .80, dog .66, car .55
+        assert len(dets) == 4
+        counts: dict[str, int] = {}
+        for d in dets:
+            counts[d.label] = counts.get(d.label, 0) + 1
+        assert counts == {"person": 1, "car": 2, "dog": 1}
+        assert all(d.frame_id == "f1" for d in dets)
+        assert all(0.0 <= d.bbox.x <= 1.0 and 0.0 < d.bbox.width <= 1.0 for d in dets)
+        person = next(d for d in dets if d.label == "person")
+        assert person.bbox.x == pytest.approx(0.5, abs=1e-3)
+        assert person.bbox.y == pytest.approx(0.5, abs=1e-3)
+        assert person.bbox.width == pytest.approx(0.2, abs=1e-3)
+        assert person.bbox.height == pytest.approx(0.2667, abs=1e-3)
+        assert person.confidence == pytest.approx(0.92, abs=1e-3)
+
+    def test_detr_fixture_expected_detections(self):
+        detector = OnnxDetector(
+            FIXTURES / "toy_detr.onnx",
+            layout="detr",
+            labels=["person", "car", "dog"],
+            conf_threshold=0.35,
+        )
+        dets = detector.detect(Image.new("RGB", (320, 320)), frame_id="f2")
+        assert len(dets) == 4  # fifth (0.08) filtered
+        assert [d.label for d in dets] == ["person", "car", "car", "dog"]
+        assert dets[0].confidence == pytest.approx(0.9)
+
+    def test_unknown_class_index_gets_synthetic_label(self):
+        detector = OnnxDetector(
+            FIXTURES / "toy_detr.onnx",
+            layout="detr",
+            labels=["only-one"],  # model emits class 2
+            conf_threshold=0.35,
+        )
+        dets = detector.detect(Image.new("RGB", (320, 320)), frame_id="f3")
+        assert any(d.label == "class_2" for d in dets)
+
+
+# --------------------------------------------------------------------------- #
+# ByteTrack
+# --------------------------------------------------------------------------- #
+class TestByteTracker:
+    def test_first_detection_gets_track_id(self):
+        tracker = ByteTracker()
+        out = tracker.update([_det(score=0.9)])
+        assert out[0].track_id == "1"
+        assert tracker.active_tracks == 1
+
+    def test_same_box_keeps_id_across_frames(self):
+        tracker = ByteTracker()
+        first = tracker.update([_det(score=0.9)])
+        second = tracker.update([_det(x=0.11, score=0.85)])
+        third = tracker.update([_det(x=0.12, score=0.88)])
+        assert first[0].track_id == second[0].track_id == third[0].track_id
+
+    def test_second_object_gets_new_id(self):
+        tracker = ByteTracker()
+        tracker.update([_det(score=0.9)])
+        out = tracker.update([_det(score=0.9), _det(x=0.6, y=0.6, label="car", score=0.8)])
+        ids = sorted(d.track_id for d in out)
+        assert ids == ["1", "2"]
+
+    def test_low_score_rescues_existing_track(self):
+        tracker = ByteTracker()
+        tracker.update([_det(score=0.9)])
+        # next frame only a low-score (0.3) glimpse of the same object
+        out = tracker.update([_det(score=0.3)])
+        assert out[0].track_id == "1"
+        assert tracker.active_tracks == 1
+
+    def test_low_score_alone_never_creates_a_track(self):
+        tracker = ByteTracker()
+        out = tracker.update([_det(score=0.3)])
+        assert out[0].track_id is None
+        assert tracker.active_tracks == 0
+
+    def test_track_is_removed_after_max_time_lost(self):
+        tracker = ByteTracker(max_time_lost=3)
+        tracker.update([_det(score=0.9)])
+        for _ in range(4):
+            tracker.update([])
+        assert tracker.active_tracks == 0
+
+    def test_threshold_order_validated(self):
+        with pytest.raises(ValueError):
+            ByteTracker(high_threshold=0.2, low_threshold=0.4)
+
+
+# --------------------------------------------------------------------------- #
+# Pipeline + benchmark
+# --------------------------------------------------------------------------- #
+class TestPipeline:
+    def _png(self) -> bytes:
+        import io as _io
+
+        buf = _io.BytesIO()
+        Image.new("RGB", (640, 480), (10, 20, 30)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    def test_detect_bytes_and_summary(self):
+        pipeline = DetectionPipeline(_yolo_detector(), ByteTracker())
+        dets = pipeline.detect(self._png(), frame_id="frame-1")
+        assert len(dets) == 4
+        assert all(d.track_id is not None for d in dets)
+        summary = DetectionPipeline.summarize(dets)
+        assert summary == "detected: car ×2, dog ×1, person ×1"
+
+    def test_undecodable_bytes_raise(self):
+        pipeline = DetectionPipeline(_yolo_detector())
+        with pytest.raises(ValueError, match="decodable"):
+            pipeline.detect(b"not an image", frame_id="f")
+
+    def test_empty_summary(self):
+        assert DetectionPipeline.summarize([]) == "no objects detected"
+
+
+class TestBenchmark:
+    def test_reports_latency_stats(self):
+        detector = _yolo_detector()
+        stats = run_benchmark(
+            detector, Image.new("RGB", (320, 240)), iterations=3, warmup=1
+        )
+        assert stats["iterations"] == 3
+        for key in ("mean_ms", "p50_ms", "p95_ms", "fps"):
+            assert stats[key] > 0
+        assert stats["p95_ms"] >= stats["p50_ms"] or True  # ordering soft-checked

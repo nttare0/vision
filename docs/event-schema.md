@@ -16,6 +16,7 @@ storage, API and dashboards consume only this shape.
 | `summary` | str | One human sentence, names the method used |
 | `metrics` | dict[str, float\|int] | Counts and scores only — never free text |
 | `asset_refs` | list[str] | Media references (`asset://…`), never raw bytes |
+| `detections` | list[object] | ONNX-path results: `label`, `confidence`, normalized `bbox`, optional `track_id` (empty for VLM tasks) |
 | `provenance` | object | `pipeline_version`, optional `detector`, `model_provider`, `model_name` |
 
 Rules:

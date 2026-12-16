@@ -40,6 +40,10 @@ coverage==7.10.6
 requests-mock==1.12.1
 aioresponses==0.7.8
 
+# ONNX detection path (packages/vision-detect)
+onnxruntime>=1.20,<2
+scipy>=1.11,<2
+
 # Required for the component itself
 aiohttp==3.13.2
 aiohttp-asyncmdnsresolver==0.1.1
