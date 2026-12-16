@@ -458,14 +458,16 @@ class TestMediaProcessor:
             )
 
     @pytest.mark.asyncio
-    async def test_add_images_wraps_attribute_errors(self, processor):
-        """add_images should surface malformed entity state access as validation errors."""
+    async def test_add_images_skips_malformed_entity_state(self, processor):
+        """A camera with a malformed state is skipped; only an empty batch fails."""
         processor.hass.states.get.return_value = object()
 
         with patch(
             "custom_components.llmvision.media_handlers.get_url",
             return_value="http://ha.local",
-        ), pytest.raises(ServiceValidationError, match="Error accessing camera entity"):
+        ), pytest.raises(
+            ServiceValidationError, match="No cameras available"
+        ):
             await processor.add_images(
                 image_entities=["camera.front"],
                 image_paths=[],
