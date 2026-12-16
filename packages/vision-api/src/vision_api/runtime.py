@@ -128,7 +128,7 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
         raise ValueError(
             "VISION_API_TOKEN is required — refusing to start an unauthenticated API"
         )
-    jobs, events, audit, _media = _build_stores(resolved)
+    jobs, events, audit, media = _build_stores(resolved)
 
     rate_raw = resolved.get("VISION_RATE_LIMIT", "120")
     rate_limit = int(rate_raw) if rate_raw.strip() not in ("", "0") else None
@@ -136,6 +136,12 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
     trust_proxy = (
         resolved.get("VISION_TRUST_PROXY", "").strip().lower()
         in {"1", "true", "yes", "on"}
+    )
+    media_max_bytes = int(
+        resolved.get("VISION_MEDIA_MAX_BYTES") or 20 * 1024 * 1024
+    )
+    media_max_total_bytes = int(
+        resolved.get("VISION_MEDIA_MAX_TOTAL_BYTES") or 512 * 1024 * 1024
     )
 
     return create_app(
@@ -147,6 +153,9 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
         rate_limit=rate_limit,
         rate_window=rate_window,
         trust_proxy=trust_proxy,
+        media=media,
+        media_max_bytes=media_max_bytes,
+        media_max_total_bytes=media_max_total_bytes,
     )
 
 
