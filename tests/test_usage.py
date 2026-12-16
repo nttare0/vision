@@ -243,3 +243,60 @@ class TestPlatformForwarding:
         assert await async_unload_entry(hass, entry) is True
         hass.config_entries.async_unload_platforms.assert_not_awaited()
         assert hass.data[DOMAIN]["_sensor_forwarded"] == "e1"
+
+
+class TestSensorRestore:
+    def _sensor(self, key: str):
+        tracker = UsageTracker()
+        sensor = UsageSensor(tracker, key=key)
+        sensor.hass = Mock()
+        sensor.async_on_remove = Mock()
+        return tracker, sensor
+
+    async def test_added_to_hass_adopts_last_state(self):
+        tracker, sensor = self._sensor("service_calls")
+        last = Mock(state="41", attributes={})
+        with patch.object(
+            UsageSensor, "async_get_last_state", new=AsyncMock(return_value=last)
+        ):
+            await sensor.async_added_to_hass()
+        assert tracker.total_calls == 41
+        sensor.async_on_remove.assert_called_once()  # subscribed to updates
+
+    async def test_restore_ignores_unavailable_and_junk(self):
+        tracker, sensor = self._sensor("service_errors")
+        for state in ("unavailable", "unknown", "abc"):
+            with patch.object(
+                UsageSensor,
+                "async_get_last_state",
+                new=AsyncMock(return_value=Mock(state=state, attributes={})),
+            ):
+                await sensor.async_added_to_hass()
+        assert tracker.total_errors == 0
+
+    async def test_today_restore_requires_matching_date(self):
+        import datetime as dt
+
+        from homeassistant.util import dt as dt_util
+
+        tracker, sensor = self._sensor("service_calls_today")
+        yesterday = (dt_util.now().date() - dt.timedelta(days=1)).isoformat()
+        with patch.object(
+            UsageSensor,
+            "async_get_last_state",
+            new=AsyncMock(
+                return_value=Mock(state="9", attributes={"date": yesterday})
+            ),
+        ):
+            await sensor.async_added_to_hass()
+        assert tracker.today_calls == 0  # stale daily count dropped
+
+        tracker2, sensor2 = self._sensor("service_calls_today")
+        today = dt_util.now().date().isoformat()
+        with patch.object(
+            UsageSensor,
+            "async_get_last_state",
+            new=AsyncMock(return_value=Mock(state="9", attributes={"date": today})),
+        ):
+            await sensor2.async_added_to_hass()
+        assert tracker2.today_calls == 9

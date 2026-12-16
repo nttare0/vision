@@ -59,13 +59,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--layout", default="yolo", choices=["yolo", "detr"])
     parser.add_argument("--size", type=int, default=None, help="input size (default: from model)")
     parser.add_argument("--conf", type=float, default=0.35)
+    parser.add_argument(
+        "--labels",
+        default=None,
+        help="comma-separated class names in model order (default: COCO-80)",
+    )
     parser.add_argument("--iterations", type=int, default=50)
     parser.add_argument("--warmup", type=int, default=5)
     parser.add_argument("--image", default=None, help="frame to run (default: synthetic)")
     args = parser.parse_args(argv)
 
+    labels = (
+        [part.strip() for part in args.labels.split(",") if part.strip()]
+        if args.labels
+        else None
+    )
     detector = OnnxDetector(
-        args.model, layout=args.layout, input_size=args.size, conf_threshold=args.conf
+        args.model,
+        layout=args.layout,
+        labels=labels,
+        input_size=args.size,
+        conf_threshold=args.conf,
     )
     image = Image.open(args.image).convert("RGB") if args.image else _synthetic_image()
     stats = run_benchmark(
