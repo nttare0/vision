@@ -962,6 +962,28 @@ def setup(hass, config):
             context=data_call.context,
         )
 
+    async def plate_analyzer(data_call):
+        """Handle the service call to read a license plate from a camera."""
+        from .plates import async_plate_analyze  # local import: avoids a load-order cycle
+
+        return await async_plate_analyze(
+            hass,
+            entry_id=data_call.data.get(PROVIDER),
+            camera=data_call.data.get("camera"),
+            model=data_call.data.get(MODEL),
+            store_in_timeline=bool(data_call.data.get("store_in_timeline", False)),
+        )
+
+    async def get_plate_history(data_call):
+        """Handle the service call to list remembered license plates."""
+        from .plates import async_plate_history  # local import: avoids a load-order cycle
+
+        return await async_plate_history(
+            hass,
+            plate=data_call.data.get("plate"),
+            limit=data_call.data.get("limit", 50),
+        )
+
     # Register actions
     hass.services.register(
         DOMAIN,
@@ -996,6 +1018,18 @@ def setup(hass, config):
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.register(DOMAIN, "announce", announce)
+    hass.services.register(
+        DOMAIN,
+        "plate_analyzer",
+        plate_analyzer,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.register(
+        DOMAIN,
+        "get_plate_history",
+        get_plate_history,
+        supports_response=SupportsResponse.ONLY,
+    )
     hass.http.register_view(TimelineEventsView)
     hass.http.register_view(TimelineEventView)
     hass.http.register_view(TimelineEventCreateView)
