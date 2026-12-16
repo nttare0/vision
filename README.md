@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/nttare0/vision/actions/workflows/tests.yaml"><img src="https://github.com/nttare0/vision/actions/workflows/tests.yaml/badge.svg" alt="Tests"></a>
   <a href="https://github.com/nttare0/vision/actions/workflows/validate.yaml"><img src="https://github.com/nttare0/vision/actions/workflows/validate.yaml/badge.svg" alt="Validate"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-1.7.1-blue">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.8.0-blue">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache%202.0-green.svg"></a>
 </p>
 
