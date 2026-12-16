@@ -217,6 +217,40 @@ class TestOnnxDetector:
 
 
 # --------------------------------------------------------------------------- #
+# Startup verification (roadmap step 2): open the model, check I/O shape
+# --------------------------------------------------------------------------- #
+class TestVerify:
+    def test_verify_reports_model_io(self):
+        detector = _yolo_detector()
+        info = detector.verify()
+        assert info["model"].endswith("toy_yolo.onnx")
+        assert info["layout"] == "yolo"
+        assert info["input_size"] > 0
+        assert len(info["input_shape"]) == 4
+        assert info["outputs"]
+
+    def test_verify_validates_detr_output_names(self):
+        detector = OnnxDetector(
+            FIXTURES / "toy_detr.onnx", layout="detr", labels=["person"]
+        )
+        info = detector.verify()
+        assert info["layout"] == "detr"
+        assert info["outputs"]
+
+    def test_verify_wraps_corrupt_model(self, tmp_path):
+        junk = tmp_path / "junk.onnx"
+        junk.write_bytes(b"this is not an onnx graph")
+        detector = OnnxDetector(junk)
+        with pytest.raises(RuntimeError, match="cannot be opened"):
+            detector.verify()
+
+    def test_pipeline_verify_delegates(self):
+        pipeline = DetectionPipeline(_yolo_detector(), tracker=ByteTracker())
+        info = pipeline.verify()
+        assert info["layout"] == "yolo"
+
+
+# --------------------------------------------------------------------------- #
 # ByteTrack
 # --------------------------------------------------------------------------- #
 class TestByteTracker:

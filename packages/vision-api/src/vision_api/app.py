@@ -412,6 +412,21 @@ def create_app(
             components["jobs"] = ComponentHealth(
                 status="error", detail=str(exc)[:200]
             )
+        try:
+            # Local ONNX detector config (no I/O, no secrets): enabled
+            # state + model name so probes can see how the worker runs.
+            status_info = worker.detector_status()
+            if status_info.get("enabled"):
+                detail = f"enabled model={status_info.get('model')}"
+                if status_info.get("layout"):
+                    detail += f" layout={status_info['layout']}"
+            else:
+                detail = "disabled"
+            components["detector"] = ComponentHealth(status="ok", detail=detail)
+        except Exception as exc:  # noqa: BLE001 - health must survive any failure
+            components["detector"] = ComponentHealth(
+                status="error", detail=str(exc)[:200]
+            )
         overall = (
             "ok" if all(c.status == "ok" for c in components.values()) else "degraded"
         )
