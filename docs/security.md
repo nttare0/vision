@@ -22,9 +22,14 @@ Defaults that hold for every deployment (blueprint §10).
 
 ## Privacy defaults
 
-- **No face recognition, no license-plate recognition** anywhere in the
-  pipeline — identity recognition is a separately governed, opt-in
-  capability requiring explicit legal/privacy review (blueprint §5.4).
+- **No face recognition** anywhere in the pipeline — identity
+  recognition remains a separately governed, opt-in capability
+  requiring explicit legal/privacy review (blueprint §5.4).
+- **License-plate reading is explicit opt-in only**: the
+  `llmvision.plate_analyzer` service runs only when called (never in a
+  default pipeline), sends the frame to the configured analysis
+  provider (local or cloud, per operator choice) and stores results in
+  a local SQLite table under the data directory.
 - **Temporary tracks only**: centroid tracks are in-memory integers with
   miss tolerance; no identity is attached and nothing about a track is
   persisted after it drops.
