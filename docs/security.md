@@ -8,6 +8,9 @@ Defaults that hold for every deployment (blueprint §10).
   probe-safe health endpoint; no token → the API **refuses to start**.
 - Failed auth is not just rejected, it is **audited** (`auth.rejected`
   with reason) — rejections are queryable via `GET /api/v1/audit`.
+- Rejection logs carry the sanitized reason only (`missing header` /
+  `invalid token`) — raw `Authorization` headers and bearer tokens are
+  never written to logs (regression-tested).
 - Submissions are audited too (`job.submit` with job id).
 
 ## Rate limiting & abuse
