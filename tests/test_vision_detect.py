@@ -349,3 +349,54 @@ class TestAnnotate:
         det = _det(score=0.9)
         out = DetectionPipeline.annotate(data, [det])
         assert Image.open(__import__("io").BytesIO(out)).size == (64, 48)
+
+
+class TestBenchmarkCli:
+    def test_main_reports_latency(self, capsys):
+        from vision_detect.benchmark import main
+
+        rc = main(
+            [
+                "--model",
+                str(FIXTURES / "toy_yolo.onnx"),
+                "--layout",
+                "yolo",
+                "--labels",
+                "person,car,dog",
+                "--iterations",
+                "2",
+                "--warmup",
+                "1",
+            ]
+        )
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "p50" in out and "p95" in out and "throughput" in out
+
+    def test_main_with_image_file(self, tmp_path, capsys):
+        from vision_detect.benchmark import main
+
+        image_path = tmp_path / "frame.png"
+        Image.new("RGB", (64, 48), (5, 5, 5)).save(image_path)
+        rc = main(
+            [
+                "--model",
+                str(FIXTURES / "toy_yolo.onnx"),
+                "--image",
+                str(image_path),
+                "--labels",
+                "person,car,dog",
+                "--iterations",
+                "1",
+                "--warmup",
+                "0",
+            ]
+        )
+        assert rc == 0
+        assert "64x48" in capsys.readouterr().out
+
+    def test_run_benchmark_rejects_zero_iterations(self):
+        with pytest.raises(ValueError, match="iterations"):
+            run_benchmark(
+                _yolo_detector(), Image.new("RGB", (32, 32)), iterations=0, warmup=0
+            )

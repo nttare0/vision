@@ -188,3 +188,15 @@ class TestSampling:
         assert chunked([], 3) == []
         with pytest.raises(MediaError):
             chunked([1], 0)
+
+
+class TestDecodeEdgeCases:
+    def test_data_uri_without_comma_is_malformed(self):
+        with pytest.raises(MediaError, match="malformed data URI"):
+            decode_image_b64("data:image/png;base64")
+
+    def test_truncated_png_raises_media_error(self):
+        # valid PNG magic + broken header → identified but unreadable
+        corrupt = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x01\x02\x03"
+        with pytest.raises(MediaError):
+            decode_image(corrupt)
