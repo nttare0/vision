@@ -52,6 +52,17 @@ It is the engine behind use cases like:
 
 Copy `custom_components/llmvision/` into your Home Assistant `config/custom_components/` directory and restart.
 
+### Install modes
+
+The integration carries its own copy of Vision Core
+(`custom_components/llmvision/vendor/`), so a normal HACS or manual
+install always runs **core-first** — no extra packages to install. If a
+separately installed `vision-core` is present it takes precedence, and
+only when neither copy can be imported does the integration log a
+warning and fall back to **legacy-only** mode (every service keeps
+working through the original provider stack). The active mode is
+reported in the Home Assistant log at startup.
+
 ## Services
 
 | Service | Purpose |
