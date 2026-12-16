@@ -11,8 +11,16 @@ import asyncio
 import random
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from typing import Protocol
 
-from vision_contracts import AnalysisJob, AnalysisRequest, AnalysisResult, Event, JobStatus
+from vision_contracts import (
+    AnalysisJob,
+    AnalysisRequest,
+    AnalysisResult,
+    Event,
+    JobStatus,
+    Provenance,
+)
 
 from .media import MediaError, decode_image
 from .pipeline import VisionEngine
@@ -35,6 +43,7 @@ def event_from_result(request: AnalysisRequest, result: AnalysisResult) -> Event
     Deterministic event id: replaying the same request overwrites the same
     row instead of duplicating the event — shared by the worker and the
     edge agent so both produce identical events for identical inputs.
+    Detections (the ONNX path's output) ride along on the event.
     """
     return Event(
         event_id=request.request_id,
@@ -43,8 +52,22 @@ def event_from_result(request: AnalysisRequest, result: AnalysisResult) -> Event
         event_type=request.task,
         summary=result.text or "",
         asset_refs=list(request.media),
+        detections=list(result.detections),
         provenance=result.provenance,
     )
+
+
+class SupportsDetection(Protocol):
+    """What the worker needs from a detector — implemented by vision-detect.
+
+    Kept structural so vision-core does not depend on vision-detect (or
+    on ONNX Runtime): any object with ``detect(bytes, frame_id=…)`` and a
+    ``model_name`` attribute plugs in.
+    """
+
+    model_name: str
+
+    def detect(self, data: bytes, *, frame_id: str) -> list: ...
 
 
 def retry_delay_seconds(
@@ -100,6 +123,7 @@ class AnalysisWorker:
         jobs: JobStore,
         events: EventRepository,
         media: MediaStorage | None = None,
+        detector: SupportsDetection | None = None,
         max_attempts: int = 3,
         retry_base: float = 1.0,
     ) -> None:
@@ -111,6 +135,7 @@ class AnalysisWorker:
         self._jobs = jobs
         self._events = events
         self._media = media
+        self._detector = detector
         self._max_attempts = max_attempts
         self._retry_base = retry_base
 
@@ -160,8 +185,12 @@ class AnalysisWorker:
             if not job.payload:
                 raise ValueError("job has no payload")
             request = AnalysisRequest(**job.payload)
-            parts = await self._load_parts(request)
-            result = await self._engine.analyze(request, parts)
+            if self._detector is not None and request.task == "detect":
+                # Local ONNX path (blueprint P1): no provider call at all.
+                result = await self._run_detection(request)
+            else:
+                parts = await self._load_parts(request)
+                result = await self._engine.analyze(request, parts)
             event = event_from_result(request, result)
             await self._events.add(event)
             # Link the job to its result so GET /jobs/{id} can point
@@ -186,6 +215,48 @@ class AnalysisWorker:
                 job.transition(JobStatus.FAILED)  # dead-letter
         await self._jobs.update(job)
         return job
+
+    async def _run_detection(self, request: AnalysisRequest) -> AnalysisResult:
+        """Run the local ONNX detector over the request's first asset.
+
+        No provider call: inference happens on this machine (blueprint P1
+        detection path). Requires an ``asset://`` media reference — the
+        detector consumes raw bytes, so the VLM content parts are never
+        built.
+        """
+        if not request.media:
+            raise ValueError("detection requires at least one media asset")
+        uri = request.media[0]
+        if not uri.startswith("asset://"):
+            raise MediaError(f"unsupported media uri: {uri}")
+        if self._media is None:
+            raise MediaError("media storage not configured")
+        data = await self._media.get(uri)
+        detections = await asyncio.to_thread(
+            self._detector.detect, data, frame_id=request.request_id
+        )
+        counts: dict[str, int] = {}
+        for det in detections:
+            counts[det.label] = counts.get(det.label, 0) + 1
+        summary = (
+            "no objects detected"
+            if not counts
+            else "detected: "
+            + ", ".join(f"{label} ×{count}" for label, count in sorted(counts.items()))
+        )
+        return AnalysisResult(
+            request_id=request.request_id,
+            task=request.task,
+            text=summary,
+            data={"counts": counts},
+            detections=list(detections),
+            provenance=Provenance(
+                pipeline_version="vision-detect/0.1.0",
+                detector="onnx",
+                model_provider="onnxruntime",
+                model_name=self._detector.model_name,
+            ),
+        )
 
     async def _load_parts(self, request: AnalysisRequest) -> list[ContentPart]:
         parts: list[ContentPart] = []

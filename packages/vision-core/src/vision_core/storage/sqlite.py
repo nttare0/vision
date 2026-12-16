@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS events (
     summary TEXT NOT NULL,
     metrics TEXT NOT NULL,
     asset_refs TEXT NOT NULL,
+    detections TEXT NOT NULL DEFAULT '[]',
     provenance TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_started ON events (started_at);
@@ -66,6 +67,8 @@ _MIGRATIONS = (
     "ALTER TABLE jobs ADD COLUMN payload TEXT",
     # Databases created before jobs linked their resulting event.
     "ALTER TABLE jobs ADD COLUMN event_id TEXT",
+    # Databases created before events carried ONNX detections.
+    "ALTER TABLE events ADD COLUMN detections TEXT NOT NULL DEFAULT '[]'",
 )
 
 
@@ -171,8 +174,8 @@ class SqliteEventRepository(_SqliteBase):
                 INSERT OR REPLACE INTO events (
                     event_id, schema_version, source_id, domain, event_type,
                     started_at, ended_at, severity, summary, metrics,
-                    asset_refs, provenance
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    asset_refs, detections, provenance
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     event.event_id,
@@ -186,6 +189,9 @@ class SqliteEventRepository(_SqliteBase):
                     event.summary,
                     json.dumps(event.metrics),
                     json.dumps(event.asset_refs),
+                    json.dumps(
+                        [d.model_dump(mode="json") for d in event.detections]
+                    ),
                     event.provenance.model_dump_json(),
                 ),
             )
@@ -257,6 +263,7 @@ class SqliteEventRepository(_SqliteBase):
             summary=row["summary"],
             metrics=json.loads(row["metrics"]),
             asset_refs=json.loads(row["asset_refs"]),
+            detections=json.loads(row["detections"] or "[]"),
             provenance=json.loads(row["provenance"]),
         )
 
