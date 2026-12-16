@@ -400,6 +400,14 @@ class TestDetectPath:
         counts = event.summary
         assert "person ×1" in counts and "car ×2" in counts and "dog ×1" in counts
         engine.analyze.assert_not_awaited()
+        # annotated frame stored alongside the original
+        assert len(event.asset_refs) == 2
+        annotated_ref = event.asset_refs[1]
+        assert annotated_ref.startswith("asset://annotated/")
+        rendered = await media.get(annotated_ref)
+        import io as _io
+
+        assert Image.open(_io.BytesIO(rendered)).size == (20, 10)
 
     async def test_detect_without_detector_falls_back_to_vlm(self, tmp_path):
         events = SqliteEventRepository(tmp_path / "events.db")
