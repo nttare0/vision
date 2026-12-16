@@ -32,7 +32,7 @@ It is the engine behind use cases like:
 
 ## Features
 
-- **Six services** — image, video, stream and data analysis, plus timeline event create/query
+- **Nine services** — image, video, stream and data analysis; timeline event create/query; proactive TTS announcements; license-plate reading and history
 - **Many providers** — OpenAI, Azure OpenAI, Anthropic, Google Gemini, Groq, Ollama, LocalAI, AWS Bedrock and custom OpenAI-compatible endpoints, with fallback provider support
 - **Reference context** — supply reference images and descriptions so the model keeps context across calls
 - **Timeline & calendar** — store events with snapshots, query them, and view them as a Home Assistant calendar
@@ -62,6 +62,9 @@ Copy `custom_components/llmvision/` into your Home Assistant `config/custom_comp
 | `llmvision.data_analyzer` | Answer questions about sensor / entity data |
 | `llmvision.create_event` | Write an event into the timeline |
 | `llmvision.get_events` | Read timeline events back |
+| `llmvision.announce` | Analyze a camera and speak the result via TTS |
+| `llmvision.plate_analyzer` | Read a license plate from a camera and remember it |
+| `llmvision.get_plate_history` | List remembered license plates |
 
 Full input schemas: [`custom_components/llmvision/services.yaml`](custom_components/llmvision/services.yaml).
 
@@ -79,6 +82,16 @@ data:
 ## Configuration
 
 Add the integration via **Settings → Devices & Services → Add Integration → LLM Vision**, choose your provider, and enter your API key. Each provider supports its own default model, temperature and related options; a fallback provider can be configured for outages.
+
+## Compatibility
+
+| Component | Supported |
+|---|---|
+| Home Assistant | 2024.3 and 2025.11 (both exercised by the test suite) |
+| Python | 3.11, plus 3.13 in CI |
+| Install | HACS custom repository or manual copy |
+| Headless platform | API v1 (`vision-api`), see [API docs](docs/api.md) |
+| Providers | List above; local (Ollama/LocalAI/Open WebUI) and cloud |
 
 ## Development & testing
 
