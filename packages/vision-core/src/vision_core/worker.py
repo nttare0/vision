@@ -137,6 +137,7 @@ class AnalysisWorker:
         events: EventRepository,
         media: MediaStorage | None = None,
         detector: SupportsDetection | None = None,
+        audit=None,
         max_attempts: int = 3,
         retry_base: float = 1.0,
     ) -> None:
@@ -149,8 +150,28 @@ class AnalysisWorker:
         self._events = events
         self._media = media
         self._detector = detector
+        self._audit = audit
         self._max_attempts = max_attempts
         self._retry_base = retry_base
+
+    async def run_retention(self, *, days: int, now: datetime | None = None) -> dict:
+        """Prune expired events, terminal jobs, audit rows and media.
+
+        ``days <= 0`` (the default posture) is a no-op — retention is
+        opt-in via ``VISION_RETENTION_DAYS``.
+        """
+        if days <= 0:
+            return {}
+        from .retention import run_retention
+
+        return await run_retention(
+            events=self._events,
+            jobs=self._jobs,
+            media=self._media,
+            audit=self._audit,
+            days=days,
+            now=now,
+        )
 
     async def submit(
         self, request: AnalysisRequest, *, idempotency_key: str | None = None

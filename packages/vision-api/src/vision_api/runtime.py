@@ -139,13 +139,14 @@ def _build_detector(env: Mapping[str, str]):
 def build_worker_from_env(env: Mapping[str, str] | None = None) -> AnalysisWorker:
     """Wire the analysis worker (shared data directory with the API)."""
     resolved = _env(env)
-    jobs, events, _audit, media = _build_stores(resolved)
+    jobs, events, audit, media = _build_stores(resolved)
     return AnalysisWorker(
         engine=_build_engine(resolved),
         jobs=jobs,
         events=events,
         media=media,
         detector=_build_detector(resolved),
+        audit=audit,
     )
 
 
@@ -198,20 +199,31 @@ async def worker_loop(
     max_iterations: int | None = None,
     stale_after: float = 300.0,
     sweep_interval: float = 60.0,
+    retention_days: int = 0,
+    retention_interval: float = 24 * 3600.0,
 ) -> int:
     """Run jobs until stopped; returns how many were executed.
 
     Periodically recovers jobs a crashed worker left RUNNING: rows older
     than ``stale_after`` seconds are requeued (or dead-lettered once their
     attempts are spent). The first sweep runs on the first iteration.
+    With ``retention_days > 0`` the same sweep cadence also prunes
+    expired events/jobs/audit/media (at most once per
+    ``retention_interval``; first due immediately).
     """
     processed = 0
     iterations = 0
     last_sweep = float("-inf")
+    last_retention = float("-inf")
     while stop is None or not stop.is_set():
         if time.monotonic() - last_sweep >= sweep_interval:
             await worker.recover_stale(stale_after=stale_after)
             last_sweep = time.monotonic()
+            if retention_days > 0 and (
+                time.monotonic() - last_retention >= retention_interval
+            ):
+                await worker.run_retention(days=retention_days)
+                last_retention = time.monotonic()
         job = await worker.run_once()
         if job is not None:
             processed += 1
@@ -241,7 +253,15 @@ def main(argv: list[str] | None = None) -> None:
     worker = build_worker_from_env()
     poll = float(os.environ.get("VISION_WORKER_POLL", "0.5") or 0.5)
     stale_after = float(os.environ.get("VISION_WORKER_STALE_AFTER", "300") or 300)
-    asyncio.run(worker_loop(worker, poll_interval=poll, stale_after=stale_after))
+    retention_days = int(os.environ.get("VISION_RETENTION_DAYS", "0") or 0)
+    asyncio.run(
+        worker_loop(
+            worker,
+            poll_interval=poll,
+            stale_after=stale_after,
+            retention_days=retention_days,
+        )
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover

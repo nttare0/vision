@@ -451,6 +451,24 @@ class SqliteJobStore(_SqliteBase):
                 ).fetchone()
         return int(row["n"])
 
+    async def purge_terminal_before(self, cutoff: datetime) -> int:
+        """Delete SUCCEEDED/FAILED/CANCELLED jobs older than cutoff.
+
+        RUNNING/QUEUED rows are never touched — retention must not eat
+        in-flight or retryable work.
+        """
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM jobs WHERE status IN (?, ?, ?) AND updated_at < ?",
+                (
+                    JobStatus.SUCCEEDED.value,
+                    JobStatus.FAILED.value,
+                    JobStatus.CANCELLED.value,
+                    _iso(cutoff),
+                ),
+            )
+        return cursor.rowcount
+
     @staticmethod
     def _to_job(row: sqlite3.Row) -> AnalysisJob:
         payload = row["payload"]
@@ -487,6 +505,14 @@ class SqliteAuditRepository(_SqliteBase):
                     _iso(record.occurred_at),
                 ),
             )
+
+    async def purge_before(self, cutoff: datetime) -> int:
+        """Delete audit records older than cutoff (retention sweep)."""
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM audit_log WHERE occurred_at < ?", (_iso(cutoff),)
+            )
+        return cursor.rowcount
 
     async def list(
         self, *, action: str | None = None, limit: int = 100
