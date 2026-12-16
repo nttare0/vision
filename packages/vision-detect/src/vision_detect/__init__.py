@@ -6,6 +6,7 @@ exports, …) selected by output layout, results are the shared
 cloud provider — inference runs locally via ONNX Runtime.
 """
 
+from .annotate import annotate
 from .benchmark import run_benchmark
 from .detector import OnnxDetector
 from .pipeline import DetectionPipeline
@@ -19,6 +20,7 @@ __all__ = [
     "DetectionPipeline",
     "LetterboxMeta",
     "OnnxDetector",
+    "annotate",
     "letterbox",
     "run_benchmark",
     "unletterbox_cxcywh",

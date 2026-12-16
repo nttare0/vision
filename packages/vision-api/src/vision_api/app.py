@@ -10,6 +10,7 @@ Implements the core of blueprint §8 (API design):
 - ``POST /api/v1/events`` → edge sync ingest, idempotent by event ID
 - ``GET  /api/v1/analysis-jobs`` → list jobs (optional status filter)
 - ``POST /api/v1/media`` → upload image bytes → scoped ``asset://`` ref
+- ``GET  /api/v1/media?uri=…`` → fetch a stored asset (auth required)
 - ``GET  /api/v1/health`` → probe-safe component status and queue depth
 - ``GET  /api/v1/audit`` → audit trail (rejections and submissions)
 
@@ -29,13 +30,14 @@ import hashlib
 import io
 import logging
 import math
+import mimetypes
 import secrets
 import time
 import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -48,7 +50,7 @@ from vision_contracts import (
     Provenance,
     Severity,
 )
-from vision_core.storage import EventFilter, EventRepository, JobStore
+from vision_core.storage import EventFilter, EventRepository, JobStore, MediaStorageError
 from vision_core.worker import AnalysisWorker
 
 __all__ = ["RateLimiter", "create_app"]
@@ -558,7 +560,11 @@ def create_app(
             raise HTTPException(status_code=code, detail=detail) from exc
         # Content-addressed: identical bytes are one asset, re-uploads
         # return the same reference and never re-count against quota.
-        asset_ref = f"asset://uploads/{hashlib.sha256(data).hexdigest()}"
+        # The extension comes from the DECODED format (not the header).
+        ext = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "BMP": "bmp", "GIF": "gif"}.get(
+            image_format, image_format.lower()
+        )
+        asset_ref = f"asset://uploads/{hashlib.sha256(data).hexdigest()}.{ext}"
         if not await media.exists(asset_ref):
             if media.usage_bytes() + len(data) > media_max_total_bytes:
                 raise HTTPException(
@@ -580,5 +586,31 @@ def create_app(
             bytes=len(data),
             content_type=f"image/{image_format.lower()}",
         )
+
+    @app.get("/api/v1/media", tags=["media"])
+    async def get_media(
+        uri: Annotated[str, Query(description="asset:// reference")],
+        _auth: None = Depends(auth),
+    ) -> Response:
+        """Fetch a stored asset (upload or derived, e.g. annotated frame).
+
+        Path traversal is rejected by the storage layer; only assets the
+        media store already holds are served.
+        """
+        if media is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="media storage is not configured",
+            )
+        if not uri.startswith("asset://"):
+            raise HTTPException(status_code=400, detail="uri must be an asset:// reference")
+        try:
+            data = await media.get(uri)
+        except MediaStorageError:
+            raise HTTPException(status_code=404, detail="asset not found") from None
+        media_type = (
+            mimetypes.guess_type(uri.split("?")[0])[0] or "application/octet-stream"
+        )
+        return Response(content=data, media_type=media_type)
 
     return app
