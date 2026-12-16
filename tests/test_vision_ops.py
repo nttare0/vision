@@ -1,5 +1,6 @@
 """Hardening tests: health probes, audit trail, backup/restore, rate limits."""
 
+import asyncio
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -431,3 +432,16 @@ class TestRuntimeWiring:
         monkeypatch.setenv("VISION_WORKER_STALE_AFTER", "60")
         runtime.main(["worker"])
         assert ran == {"poll": 1.5, "stale": 60.0}
+
+    def test_worker_cli_keeps_a_current_event_loop(self):
+        """Regression: the worker CLI above must not clear the loop.
+
+        ``runtime.main(["worker"])`` runs its coroutine with
+        ``asyncio.run()``, whose Runner teardown calls
+        ``set_event_loop(None)``. The ``preserve_event_loop`` fixture in
+        tests/conftest.py has to restore the loop at the end of that
+        test; if it ever stops doing so, the Home Assistant plugin's
+        ``enable_event_loop_debug`` fixture fails every test that runs
+        after this file (the CI event-loop failure fixed in milestone A).
+        """
+        assert asyncio.get_event_loop() is not None

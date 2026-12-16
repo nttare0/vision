@@ -4,6 +4,16 @@ All notable changes to LLM Vision are documented here. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Test suite: one test drives the worker CLI with `asyncio.run()`,
+  which cleared the session's current event loop and made the Home
+  Assistant test plugin fail every later test with "There is no current
+  event loop in thread 'MainThread'" (red CI since #44). The suite now
+  restores the loop after each test.
+
 ## [1.8.0] - 2026-12-16
 
 First release of the rewritten platform: the original Home Assistant
