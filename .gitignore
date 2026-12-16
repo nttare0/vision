@@ -23,3 +23,9 @@ ENV/
 env/
 .vscode/settings.json
 .claude/
+
+# Local runtime data (default VISION_DATA_DIR)
+/data/
+
+# Editable-install metadata
+*.egg-info/

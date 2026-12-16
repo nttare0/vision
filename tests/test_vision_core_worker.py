@@ -340,3 +340,126 @@ class TestCrashRecoveryAndBackoff:
         assert first.status is JobStatus.QUEUED
         assert len(sleeps) == 1
         assert 0.9 <= sleeps[0] <= 1.1  # attempt 1: base 1.0 ±10% jitter
+
+
+# --------------------------------------------------------------------------- #
+# ONNX detection path (vision-detect): local inference, no provider call
+# --------------------------------------------------------------------------- #
+class TestDetectPath:
+    def _pipeline(self):
+        try:
+            import onnxruntime  # noqa: F401
+            import scipy  # noqa: F401
+            from vision_detect import ByteTracker, DetectionPipeline, OnnxDetector
+        except ImportError:
+            pytest.skip("vision-detect dependencies not installed")
+        return DetectionPipeline(
+            OnnxDetector(
+                REPO_ROOT / "tests" / "fixtures" / "toy_yolo.onnx",
+                labels=["person", "car", "dog"],
+            ),
+            tracker=ByteTracker(),
+        )
+
+    async def test_detect_task_runs_locally_without_provider(self, tmp_path):
+        from unittest.mock import AsyncMock
+
+        from vision_contracts import BoundingBox, Detection
+
+        media = LocalMediaStorage(tmp_path / "media")
+        await media.put("asset://frames/f.png", _png_bytes())
+        events = SqliteEventRepository(tmp_path / "events.db")
+        engine = VisionEngine(
+            ProviderRouter(MockProvider(text="should not run")), default_model="mock"
+        )
+        engine.analyze = AsyncMock(side_effect=AssertionError("VLM must not run"))
+        worker = AnalysisWorker(
+            engine=engine,
+            jobs=SqliteJobStore(tmp_path / "jobs.db"),
+            events=events,
+            media=media,
+            detector=self._pipeline(),
+        )
+        request = _request(task="detect", media=["asset://frames/f.png"], prompt="")
+        submitted = await worker.submit(request)
+        assert submitted is not None
+        job = await worker.run_once()
+        assert job is not None
+        assert job.status is JobStatus.SUCCEEDED
+        assert job.event_id is not None
+        event = await events.get(job.event_id)
+        assert event is not None
+        assert event.event_type == "detect"
+        assert event.summary.startswith("detected:")
+        assert len(event.detections) == 4
+        assert all(d.frame_id == request.request_id for d in event.detections)
+        assert all(d.track_id is not None for d in event.detections)
+        assert event.provenance.model_provider == "onnxruntime"
+        assert event.provenance.detector == "onnx"
+        # counts ride in metrics-ready data
+        counts = event.summary
+        assert "person ×1" in counts and "car ×2" in counts and "dog ×1" in counts
+        engine.analyze.assert_not_awaited()
+
+    async def test_detect_without_detector_falls_back_to_vlm(self, tmp_path):
+        events = SqliteEventRepository(tmp_path / "events.db")
+        worker = AnalysisWorker(
+            engine=VisionEngine(
+                ProviderRouter(MockProvider(text="a person waving")),
+                default_model="mock",
+            ),
+            jobs=SqliteJobStore(tmp_path / "jobs.db"),
+            events=events,
+            # no detector → the provider path handles any task, as before
+        )
+        await worker.submit(_request(task="detect", media=[], prompt="detect please"))
+        job = await worker.run_once()
+        assert job is not None
+        assert job.status is JobStatus.SUCCEEDED
+        event = await events.get(job.event_id)
+        assert event is not None
+        assert event.summary == "a person waving"
+        assert event.detections == []
+
+    async def test_detect_without_media_fails_cleanly(self, tmp_path):
+        events = SqliteEventRepository(tmp_path / "events.db")
+        worker = AnalysisWorker(
+            engine=VisionEngine(
+                ProviderRouter(MockProvider(text="x")), default_model="mock"
+            ),
+            jobs=SqliteJobStore(tmp_path / "jobs.db"),
+            events=events,
+            media=LocalMediaStorage(tmp_path / "media"),
+            detector=self._pipeline(),
+        )
+        await worker.submit(_request(task="detect", media=[], prompt=""))
+        job = await worker.run_once()
+        assert job is not None
+        assert job.status is JobStatus.FAILED
+        # ValueError → invalid_request, no retry burn for a malformed request
+        assert job.error_category == "invalid_request"
+
+    def test_event_from_result_carries_detections(self):
+        from vision_contracts import BoundingBox, Detection
+
+        det = Detection(
+            frame_id="r1",
+            label="person",
+            confidence=0.9,
+            bbox=BoundingBox(x=0.1, y=0.1, width=0.2, height=0.2),
+        )
+        result = AnalysisResult(
+            request_id="r1",
+            task="detect",
+            text="detected: person ×1",
+            detections=[det],
+            provenance=Provenance(
+                pipeline_version="vision-detect/0.1.0",
+                detector="onnx",
+                model_provider="onnxruntime",
+                model_name="toy_yolo.onnx",
+            ),
+        )
+        event = event_from_result(_request(task="detect", media=["asset://x"]), result)
+        assert event.detections == [det]
+        assert event.asset_refs == ["asset://x"]
