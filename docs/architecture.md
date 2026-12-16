@@ -1,7 +1,8 @@
 # Architecture
 
 How Vision is put together, as built. The full design rationale lives in
-[`vision-platform-technical-blueprint.md`](vision-platform-technical-blueprint.md).
+[`vision-platform-technical-blueprint.md`](vision-platform-technical-blueprint.md);
+individual decision records live in [`adr/`](adr/README.md).
 
 ## Packages
 
