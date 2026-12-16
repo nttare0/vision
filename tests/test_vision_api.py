@@ -102,6 +102,22 @@ class TestAuth:
             )
             assert r.status_code == 401, header
 
+    async def test_rejected_auth_never_logs_the_credential(self, env, caplog):
+        """Regression: rejection logs carry the reason, never the header."""
+        presented = "super-secret-wrong-token"
+        with caplog.at_level(logging.WARNING):
+            r = await env.client.get(
+                "/api/v1/events",
+                headers={"Authorization": f"Bearer {presented}"},
+            )
+        assert r.status_code == 401
+        assert any(
+            "api.auth.rejected" in rec.getMessage() for rec in caplog.records
+        )
+        # the presented credential and the raw header must be absent
+        assert presented not in caplog.text
+        assert f"Bearer {presented}" not in caplog.text
+
     async def test_lowercase_scheme_accepted(self, env):
         r = await env.client.get(
             "/api/v1/events", headers={"authorization": f"bearer {TOKEN}"}
