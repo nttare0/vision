@@ -1,6 +1,9 @@
-# Platform image: one image, two roles (api / worker).
-# Build from the repository root:  docker build -f deploy/Dockerfile .
-FROM python:3.13-slim
+# Platform image: one image, two roles (api / worker), plus an optional
+# detection target that adds the local ONNX path.
+# Build from the repository root:
+#   Lean API/worker (default):  docker build -f deploy/Dockerfile .
+#   With ONNX detection:        docker build -f deploy/Dockerfile --target detect .
+FROM python:3.13-slim AS runtime
 
 WORKDIR /app
 
@@ -18,6 +21,17 @@ RUN pip install --no-cache-dir --no-deps \
 ENV VISION_DATA_DIR=/data \
     PYTHONUNBUFFERED=1
 VOLUME ["/data"]
+
+# Optional detection profile: vision-detect + its runtime deps
+# (onnxruntime, scipy — declared in the package's pyproject). The model
+# itself is mounted at runtime (see deploy/docker-compose.local.yml).
+FROM runtime AS detect
+RUN pip install --no-cache-dir ./packages/vision-detect
+
+# Default target: the lean API/worker image (no inference runtime).
+# The compose file pins this target for the api service and the detect
+# target for the worker.
+FROM runtime AS api
 EXPOSE 8000
 
 # Default role is the API; the compose file overrides it for the worker.

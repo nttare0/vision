@@ -25,12 +25,19 @@ Environment:
 - ``VISION_WORKER_POLL``    idle poll seconds (default 0.5)
 - ``VISION_WORKER_STALE_AFTER``  seconds before a RUNNING job is treated
                             as crashed and recovered (default 300)
+- ``VISION_DETECTION_MODEL``   local ``.onnx`` file — enables the ONNX
+                            detection path (requires vision-detect)
+- ``VISION_DETECTION_LAYOUT``  ``yolo`` (default) | ``detr``
+- ``VISION_DETECTION_LABELS``  comma-separated class names
+- ``VISION_DETECTION_INPUT_SIZE``  e.g. ``320`` (from the model if unset)
+- ``VISION_DETECTION_CONF``    confidence threshold (default 0.35)
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
 import time
 from pathlib import Path
@@ -56,6 +63,8 @@ __all__ = [
     "main",
     "worker_loop",
 ]
+
+logger = logging.getLogger("vision_api.runtime")
 
 _DEFAULT_MODELS = {"mock": "mock-1", "openai": "gpt-4o-mini", "anthropic": "claude-haiku-4-5"}
 
@@ -133,7 +142,13 @@ def _build_detector(env: Mapping[str, str]):
         input_size=int(size_raw) if size_raw else None,
         conf_threshold=float(env.get("VISION_DETECTION_CONF") or 0.35),
     )
-    return DetectionPipeline(detector, tracker=ByteTracker())
+    pipeline = DetectionPipeline(detector, tracker=ByteTracker())
+    # Startup check (roadmap step 2): open the model now and confirm the
+    # input/output shape — a missing mount or bad export fails at boot
+    # with a clear error instead of at the first detection job.
+    summary = pipeline.verify()
+    logger.info("detection model ready: %s", summary)
+    return pipeline
 
 
 def build_worker_from_env(env: Mapping[str, str] | None = None) -> AnalysisWorker:

@@ -12,6 +12,12 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   confidence, frame_id, track_id) on `GET /api/v1/events/{event_id}` and
   the event list, and detection jobs publish per-label `count.<label>`
   metrics.
+- Deployment: optional `detect` Docker target (vision-detect +
+  ONNX Runtime + SciPy) used by the compose worker, with a read-only
+  model mount and `VISION_DETECTION_*` configuration; the API image
+  stays lean. The configured model is opened and shape-checked at
+  startup, `/api/v1/health` reports the detector status, and CI builds
+  the vision-detect wheel/sdist.
 
 ### Fixed
 

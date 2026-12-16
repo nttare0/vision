@@ -10,6 +10,9 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 authors = [{ name = "nttare0" }]
+# vision-contracts is a local sibling package (not on PyPI): the platform
+# image and the repository test suite install it separately, so it is
+# deliberately not listed here — declaring it would break `pip install`.
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
