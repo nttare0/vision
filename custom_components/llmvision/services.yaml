@@ -748,3 +748,59 @@ announce:
       selector:
         entity:
           domain: ["tts"]
+plate_analyzer:
+  name: Plate Analyzer
+  description: Read a license plate from a camera and remember it
+  fields:
+    provider:
+      name: Provider
+      description: 'Configuration to use'
+      required: true
+      selector:
+        config_entry:
+          integration: llmvision
+    camera:
+      name: Camera
+      description: 'Camera to snapshot'
+      required: true
+      example: 'camera.driveway'
+      selector:
+        entity:
+          domain: ["camera"]
+    model:
+      name: Model
+      required: false
+      description: 'Model to use. Uncheck for default.'
+      example: "gpt-4o-mini"
+      selector:
+        text:
+          multiline: false
+    store_in_timeline:
+      name: Store in Timeline
+      required: false
+      description: 'Create a new event in the timeline for this plate.'
+      example: true
+      default: false
+      selector:
+        boolean:
+get_plate_history:
+  name: Get Plate History
+  description: List license plates the integration has remembered
+  fields:
+    plate:
+      name: Plate
+      required: false
+      description: 'Filter by plate (e.g. ABC123). Omit for all plates.'
+      example: 'ABC123'
+      selector:
+        text:
+          multiline: false
+    limit:
+      name: Limit
+      required: false
+      description: 'Maximum number of plates to return.'
+      example: 50
+      default: 50
+      selector:
+        number:
+          min: 1

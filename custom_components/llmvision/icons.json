@@ -6,7 +6,9 @@
         "data_analyzer": "mdi:database-search",
         "create_event": "mdi:timeline-plus-outline",
         "get_events": "mdi:timeline-text-outline",
-        "announce": "mdi:bullhorn"
+        "announce": "mdi:bullhorn",
+        "plate_analyzer": "mdi:car-search",
+        "get_plate_history": "mdi:history"
     },
     "config": {
         "step": {
