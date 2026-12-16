@@ -8,12 +8,14 @@ this machine via ONNX Runtime — nothing here talks to a cloud provider.
 ## Install
 
 ```bash
+pip install ./packages/vision-contracts   # local sibling, not on PyPI
 pip install ./packages/vision-detect
 ```
 
 Dependencies (numpy, scipy, onnxruntime, pillow) come from the package
-metadata. The package is not on PyPI yet; the platform installs it from
-this repository (the Docker `detect` target and `pip install -e`).
+metadata; `vision_contracts` must be installed from this repository
+first (the Docker `detect` target and the test suite do this for you).
+The package is not on PyPI yet.
 
 ## Usage
 
