@@ -21,11 +21,28 @@ running. All routes live under `/api/v1`.
 ## Authentication
 
 - Every route except `GET /api/v1/health` requires
-  `Authorization: Bearer <VISION_API_TOKEN>`.
-- Failures return `401 {"detail": "unauthorized"}` **and are recorded** in
-  the audit log (`auth.rejected`, with reason `missing header` /
-  `invalid token`).
-- The API refuses to start without a token configured.
+  `Authorization: Bearer <token>` (RBAC v1 — several scoped tokens).
+- **Roles**: `reader` (GET/HEAD only) < `writer` (+ POST/PUT/PATCH, no
+  audit) < `admin` (everything incl. `GET /api/v1/audit`).
+- **Configuration**:
+  - `VISION_API_TOKEN` — single token, acts as `admin` (name `default`).
+  - `VISION_API_TOKENS` — JSON list for scoped tokens:
+
+    ```bash
+    export VISION_API_TOKENS='[
+      {"token": "ci-reader-token", "role": "reader", "name": "ci"},
+      {"token": "ingest-token",    "role": "writer", "name": "ingest"}
+    ]'
+    ```
+
+- Failures: `401 {"detail": "unauthorized"}` (missing/invalid token) or
+  `403 {"detail": "forbidden"}` (valid token, insufficient role).
+  Both are **recorded** in the audit log (`auth.rejected`, with reason
+  `missing header` / `invalid token` / `forbidden`; forbidden entries
+  carry the token's `name` and `role` — never the credential).
+- Successful writes are audited under the token's name (`job.submit`,
+  `media.upload`).
+- The API refuses to start without at least one token configured.
 
 ## Rate limiting
 

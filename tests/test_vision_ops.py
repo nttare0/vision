@@ -139,7 +139,8 @@ class TestAudit:
         records = await audit.list(action="job.submit")
         assert len(records) == 1
         assert records[0].resource == job_id
-        assert records[0].actor_id == "api-token"
+        # legacy single token authenticates as the "default" identity
+        assert records[0].actor_id == "default"
 
     async def test_audit_endpoint_lists_and_filters(self, tmp_path):
         audit = SqliteAuditRepository(tmp_path / "audit.db")
