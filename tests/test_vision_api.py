@@ -18,7 +18,13 @@ for p in (str(API_SRC), str(CONTRACTS_SRC), str(CORE_SRC)):
         sys.path.insert(0, p)
 
 from vision_api import create_app  # noqa: E402
-from vision_contracts import Event, JobStatus, Provenance  # noqa: E402
+from vision_contracts import (  # noqa: E402
+    BoundingBox,
+    Detection,
+    Event,
+    JobStatus,
+    Provenance,
+)
 from vision_core import AnalysisWorker, VisionEngine  # noqa: E402
 from vision_core.providers import MockProvider, ProviderRouter  # noqa: E402
 from vision_core.storage import (  # noqa: E402
@@ -322,6 +328,77 @@ class TestSearchEvents:
 
 
 # --------------------------------------------------------------------------- #
+# GET /api/v1/events — structured detections on the event view (roadmap step 1)
+# --------------------------------------------------------------------------- #
+class TestEventDetections:
+    async def test_detection_event_returns_every_contract_field(self, env):
+        det = Detection(
+            frame_id="f-9",
+            label="person",
+            confidence=0.88,
+            bbox=BoundingBox(x=0.25, y=0.5, width=0.2, height=0.25),
+            track_id="t-3",
+        )
+        await env.events.add(
+            Event(
+                event_id="e-det",
+                source_id="cam_789",
+                domain="universal",
+                event_type="detect",
+                summary="detected: person ×1",
+                metrics={"count.person": 1},
+                detections=[det],
+                provenance=Provenance(
+                    pipeline_version="vision-detect/0.1.0",
+                    detector="onnx",
+                    model_name="toy_yolo.onnx",
+                ),
+            )
+        )
+        r = await env.client.get("/api/v1/events/e-det", headers=_auth())
+        assert r.status_code == 200
+        body = r.json()
+        assert body["detections"] == [
+            {
+                "frame_id": "f-9",
+                "label": "person",
+                "confidence": 0.88,
+                "bbox": {"x": 0.25, "y": 0.5, "width": 0.2, "height": 0.25},
+                "track_id": "t-3",
+            }
+        ]
+        assert body["metrics"]["count.person"] == 1
+
+    async def test_event_without_detections_returns_empty_list(self, env):
+        await env.events.add(_make_event("e-none"))
+        r = await env.client.get("/api/v1/events/e-none", headers=_auth())
+        assert r.status_code == 200
+        assert r.json()["detections"] == []
+
+    async def test_event_list_includes_detections(self, env):
+        det = Detection(
+            frame_id="f-1",
+            label="car",
+            confidence=0.6,
+            bbox=BoundingBox(x=0.1, y=0.1, width=0.4, height=0.4),
+        )
+        await env.events.add(
+            Event(
+                event_id="e-list",
+                source_id="cam_789",
+                domain="universal",
+                event_type="detect",
+                detections=[det],
+                provenance=Provenance(pipeline_version="vision-detect/0.1.0"),
+            )
+        )
+        r = await env.client.get("/api/v1/events", headers=_auth())
+        assert r.status_code == 200
+        page = r.json()
+        assert [d["label"] for d in page["events"][0]["detections"]] == ["car"]
+
+
+# --------------------------------------------------------------------------- #
 # POST /api/v1/events — edge sync ingest (idempotent by event_id)
 # --------------------------------------------------------------------------- #
 def _event_payload(event_id: str = "evt-1", source_id: str = "cam_789") -> dict:
@@ -612,6 +689,142 @@ class TestMediaUpload:
             assert r.status_code == 503
         finally:
             await client.aclose()
+
+
+# --------------------------------------------------------------------------- #
+# Detect job end to end: upload → task=detect → event with detections/metrics
+# --------------------------------------------------------------------------- #
+class _FakeDetector:
+    """Deterministic detector for API integration tests (SupportsDetection)."""
+
+    model_name = "fake.onnx"
+
+    def __init__(self, detections: list[Detection]) -> None:
+        self._detections = list(detections)
+
+    def detect(self, data: bytes, *, frame_id: str) -> list[Detection]:
+        # real detectors stamp the frame they were asked to read
+        return [
+            d.model_copy(update={"frame_id": frame_id}) for d in self._detections
+        ]
+
+    def annotate(self, data: bytes, detections: list[Detection]) -> bytes:
+        return _png_bytes(color="green")
+
+
+def _detect_env(tmp_path, detector: _FakeDetector) -> SimpleNamespace:
+    """Like ``env`` but with the worker wired to a local detector."""
+    engine = VisionEngine(
+        ProviderRouter(MockProvider(text="unused")), default_model="mock-1"
+    )
+    jobs = SqliteJobStore(tmp_path / "jobs.db")
+    events = SqliteEventRepository(tmp_path / "events.db")
+    media = LocalMediaStorage(tmp_path / "media")
+    worker = AnalysisWorker(
+        engine=engine, jobs=jobs, events=events, media=media, detector=detector
+    )
+    app = create_app(
+        worker=worker, jobs=jobs, events=events, api_token=TOKEN, media=media
+    )
+    client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    )
+    return SimpleNamespace(client=client, worker=worker, media=media, events=events)
+
+
+class TestDetectJobEndToEnd:
+    async def _run_detect_job(self, env) -> tuple:
+        """Upload a PNG, run a detect job, return (event body, asset ref, job)."""
+        up = await env.client.post(
+            "/api/v1/media", content=_png_bytes(), headers=_auth()
+        )
+        assert up.status_code == 201
+        ref = up.json()["asset_ref"]
+        submitted = await env.client.post(
+            "/api/v1/analysis-jobs",
+            json={
+                "source_id": "cam_detect",
+                "task": "detect",
+                "prompt": "",
+                "media": [ref],
+            },
+            headers=_auth(),
+        )
+        assert submitted.status_code == 202
+        done = await env.worker.run_once()
+        assert done is not None
+        assert done.status is JobStatus.SUCCEEDED
+        job_r = await env.client.get(
+            f"/api/v1/analysis-jobs/{done.job_id}", headers=_auth()
+        )
+        assert job_r.status_code == 200
+        event_id = job_r.json()["event_id"]
+        assert event_id
+        event_r = await env.client.get(
+            f"/api/v1/events/{event_id}", headers=_auth()
+        )
+        assert event_r.status_code == 200
+        return event_r.json(), ref, done
+
+    async def test_detect_job_returns_detections_counts_and_annotation(
+        self, tmp_path
+    ):
+        person = Detection(
+            frame_id="placeholder",
+            label="person",
+            confidence=0.91,
+            bbox=BoundingBox(x=0.1, y=0.1, width=0.2, height=0.3),
+            track_id="t1",
+        )
+        car = Detection(
+            frame_id="placeholder",
+            label="car",
+            confidence=0.77,
+            bbox=BoundingBox(x=0.5, y=0.4, width=0.3, height=0.2),
+        )
+        env = _detect_env(tmp_path, _FakeDetector([person, car]))
+        body, ref, done = await self._run_detect_job(env)
+
+        # structured detections survive the full HTTP round trip
+        assert [
+            (d["label"], d["confidence"], d["track_id"]) for d in body["detections"]
+        ] == [("person", 0.91, "t1"), ("car", 0.77, None)]
+        assert body["detections"][0]["bbox"] == {
+            "x": 0.1,
+            "y": 0.1,
+            "width": 0.2,
+            "height": 0.3,
+        }
+        assert body["detections"][0]["frame_id"] == done.payload["request_id"]
+
+        # per-label counts are numeric metrics on the event
+        assert body["metrics"]["count.person"] == 1
+        assert body["metrics"]["count.car"] == 1
+
+        # provenance names the detector that produced the result
+        assert body["provenance"]["detector"] == "onnx"
+        assert body["provenance"]["model_name"] == "fake.onnx"
+
+        # assets: the uploaded source image and the annotated frame
+        assert ref in body["asset_refs"]
+        annotated = [
+            a for a in body["asset_refs"] if a.startswith("asset://annotated/")
+        ]
+        assert len(annotated) == 1
+        assert await env.media.get(annotated[0]) == _png_bytes(color="green")
+
+    async def test_detect_job_with_zero_detections(self, tmp_path):
+        env = _detect_env(tmp_path, _FakeDetector([]))
+        body, ref, _done = await self._run_detect_job(env)
+        assert body["detections"] == []
+        assert body["summary"] == "no objects detected"
+        assert body["metrics"] == {}
+        assert ref in body["asset_refs"]
+        # an empty detector still produced an annotated frame (best-effort
+        # annotation of the untouched image)
+        assert any(
+            a.startswith("asset://annotated/") for a in body["asset_refs"]
+        )
 
 
 # --------------------------------------------------------------------------- #
