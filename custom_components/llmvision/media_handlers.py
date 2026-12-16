@@ -563,13 +563,14 @@ class MediaProcessor:
 
                     successful_image_entities += 1
 
-                except AttributeError as e:
-                    _LOGGER.error(
-                        f"Camera {image_entity}: AttributeError accessing entity attributes: {e}"
+                except Exception as e:
+                    # One broken camera (corrupt frame, odd attributes, a
+                    # resize failure) must not sink the others — skip it and
+                    # keep going; only an empty result raises below.
+                    _LOGGER.warning(
+                        f"Camera {image_entity}: skipped, could not use its frame: {e}"
                     )
-                    raise ServiceValidationError(
-                        f"Error accessing camera entity {image_entity}: {e}"
-                    )
+                    continue
 
             # Check if any cameras were successful
             if successful_image_entities == 0:
