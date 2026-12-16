@@ -625,6 +625,19 @@ class TestAnnounce:
         with patch.object(voice_module, "analyze_camera", analyze):
             with pytest.raises(ServiceValidationError, match="text-to-speech"):
                 await voice_module.async_announce(hass, "entry-1", "camera.one", "hi")
+        # fail fast: no provider call was spent on a doomed announcement
+        analyze.assert_not_awaited()
+
+    async def test_missing_tts_service_fails_before_analysis(self):
+        hass = self._hass("tts.google_en")
+        hass.services.has_service.return_value = False
+        analyze = AsyncMock(return_value="ok")
+        with patch.object(voice_module, "analyze_camera", analyze):
+            with pytest.raises(
+                ServiceValidationError, match="text-to-speech service"
+            ):
+                await voice_module.async_announce(hass, "entry-1", "camera.one", "hi")
+        analyze.assert_not_awaited()
 
     async def test_camera_is_required(self):
         with pytest.raises(ServiceValidationError, match="camera"):
