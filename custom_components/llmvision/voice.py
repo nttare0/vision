@@ -244,6 +244,18 @@ async def async_announce(
         )
     if not camera:
         raise ServiceValidationError("A camera entity is required to announce.")
+    # Validate the TTS path first: a broken automation must fail fast
+    # without spending a provider call or waiting out the analysis.
+    engine = tts_entity or _default_tts_engine(hass)
+    if not engine:
+        raise ServiceValidationError(
+            "No text-to-speech engine is available. Configure a TTS engine "
+            "or pass tts_entity with this call."
+        )
+    if not hass.services.has_service("tts", "tts.speak"):
+        raise ServiceValidationError(
+            "The Home Assistant text-to-speech service is unavailable."
+        )
     try:
         answer = await asyncio.wait_for(
             analyze_camera(
@@ -258,16 +270,6 @@ async def async_announce(
         raise ServiceValidationError(_PROVIDER_FAILED) from exc
     except (asyncio.TimeoutError, TimeoutError) as exc:
         raise ServiceValidationError(_TOO_LONG) from exc
-    engine = tts_entity or _default_tts_engine(hass)
-    if not engine:
-        raise ServiceValidationError(
-            "No text-to-speech engine is available. Configure a TTS engine "
-            "or pass tts_entity with this call."
-        )
-    if not hass.services.has_service("tts", "tts.speak"):
-        raise ServiceValidationError(
-            "The Home Assistant text-to-speech service is unavailable."
-        )
     await hass.services.async_call(
         "tts",
         "tts.speak",
