@@ -9,19 +9,24 @@ Implements the core of blueprint §8 (API design):
 - ``GET  /api/v1/events/{event_id}`` → single event
 - ``POST /api/v1/events`` → edge sync ingest, idempotent by event ID
 - ``GET  /api/v1/analysis-jobs`` → list jobs (optional status filter)
+- ``POST /api/v1/media`` → upload image bytes → scoped ``asset://`` ref
 - ``GET  /api/v1/health`` → probe-safe component status and queue depth
 - ``GET  /api/v1/audit`` → audit trail (rejections and submissions)
 
 Data routes require a bearer token; ``/health`` (probes), ``/docs`` and
-``/openapi.json`` are open. Rejected requests are audited.
+``/openapi.json`` are open. Rejected requests are audited. A fixed-window
+rate limiter guards data routes (health probes exempt).
 
-Deliberately deferred (blueprint Phase 4 remainder): tenancy/RBAC, rate
-limits, source/device registration, metrics, realtime WebSocket, webhooks.
+Deliberately deferred (blueprint Phase 4 remainder): tenancy/RBAC,
+source/device registration, metrics, realtime WebSocket, webhooks.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import hashlib
+import io
 import logging
 import math
 import secrets
@@ -32,6 +37,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
+from PIL import Image
 from pydantic import BaseModel, Field
 
 from vision_contracts import (
@@ -136,6 +142,14 @@ class EventIngestAccepted(BaseModel):
 
     event_id: str
     duplicate: bool
+
+
+class MediaUploaded(BaseModel):
+    """Response of ``POST /api/v1/media`` — a scoped asset reference."""
+
+    asset_ref: str
+    bytes: int
+    content_type: str
 
 
 # --------------------------------------------------------------------------- #
@@ -253,6 +267,32 @@ def _auth_dependency(api_token: str, audit):
 
 
 # --------------------------------------------------------------------------- #
+# Media upload (blueprint P1: authenticated ingestion)
+# --------------------------------------------------------------------------- #
+_ALLOWED_IMAGE_FORMATS = {"PNG", "JPEG", "WEBP", "BMP", "GIF"}
+
+
+def _decode_image_format(data: bytes) -> str:
+    """Fully decode the image and return its real format.
+
+    Never trust the Content-Type header: the bytes decide. Non-image or
+    truncated payloads raise ``ValueError`` (→ 400); decodable images in
+    a disallowed format raise with an ``unsupported`` message (→ 415).
+    PIL's decompression-bomb guard also applies, so huge-dimension
+    payloads are rejected even when they fit the byte cap.
+    """
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            image_format = (img.format or "").upper()
+            img.load()
+    except Exception as exc:  # noqa: BLE001 - PIL raises many error types
+        raise ValueError("not a decodable image") from exc
+    if image_format not in _ALLOWED_IMAGE_FORMATS:
+        raise ValueError(f"unsupported image format: {image_format or 'unknown'}")
+    return image_format
+
+
+# --------------------------------------------------------------------------- #
 # Application factory — storage, worker and token are injected
 # --------------------------------------------------------------------------- #
 def create_app(
@@ -265,6 +305,9 @@ def create_app(
     rate_limit: int | None = None,
     rate_window: float = 60.0,
     trust_proxy: bool = False,
+    media=None,
+    media_max_bytes: int = 20 * 1024 * 1024,
+    media_max_total_bytes: int = 512 * 1024 * 1024,
 ) -> FastAPI:
     """Build the FastAPI application around injected platform components.
 
@@ -273,7 +316,9 @@ def create_app(
     ``rate_limit`` enables a fixed-window limiter per client (health probes
     exempt). ``trust_proxy`` keys the limiter on the first
     ``X-Forwarded-For`` hop instead of the socket peer — enable only when
-    a reverse proxy you control adds that header.
+    a reverse proxy you control adds that header. ``media`` (a
+    ``MediaStorage``) enables ``POST /api/v1/media``; uploads are capped
+    at ``media_max_bytes`` each and ``media_max_total_bytes`` per store.
     """
     if not api_token:
         raise ValueError("api_token is required — refusing to start an unauthenticated API")
@@ -468,5 +513,72 @@ def create_app(
             return EventIngestAccepted(event_id=body.event_id, duplicate=True)
         await events.add(body)
         return EventIngestAccepted(event_id=body.event_id, duplicate=False)
+
+    @app.post(
+        "/api/v1/media",
+        status_code=status.HTTP_201_CREATED,
+        response_model=MediaUploaded,
+        tags=["media"],
+    )
+    async def upload_media(request: Request, _auth: None = Depends(auth)) -> MediaUploaded:
+        """Accept image bytes and return a scoped ``asset://`` reference.
+
+        The body is validated by decoding it (never by trusting the
+        Content-Type header), capped while streaming, deduplicated by
+        content hash and counted against the store quota. The returned
+        reference is usable in ``media`` of ``POST /api/v1/analysis-jobs``.
+        """
+        if media is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="media storage is not configured",
+            )
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > media_max_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"upload exceeds {media_max_bytes} bytes",
+                )
+        data = bytes(body)
+        if not data:
+            raise HTTPException(status_code=400, detail="empty upload")
+        try:
+            image_format = await asyncio.get_running_loop().run_in_executor(
+                None, _decode_image_format, data
+            )
+        except ValueError as exc:
+            detail = str(exc)
+            code = (
+                status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+                if detail.startswith("unsupported image format")
+                else status.HTTP_400_BAD_REQUEST
+            )
+            raise HTTPException(status_code=code, detail=detail) from exc
+        # Content-addressed: identical bytes are one asset, re-uploads
+        # return the same reference and never re-count against quota.
+        asset_ref = f"asset://uploads/{hashlib.sha256(data).hexdigest()}"
+        if not await media.exists(asset_ref):
+            if media.usage_bytes() + len(data) > media_max_total_bytes:
+                raise HTTPException(
+                    status_code=507,  # Insufficient Storage
+                    detail="media quota exceeded",
+                )
+            await media.put(asset_ref, data)
+        if audit is not None:
+            await audit.append(
+                AuditLog(
+                    actor_id="api-token",
+                    action="media.upload",
+                    resource=asset_ref,
+                    detail={"bytes": str(len(data)), "format": image_format},
+                )
+            )
+        return MediaUploaded(
+            asset_ref=asset_ref,
+            bytes=len(data),
+            content_type=f"image/{image_format.lower()}",
+        )
 
     return app

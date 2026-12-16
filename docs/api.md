@@ -11,6 +11,7 @@ running. All routes live under `/api/v1`.
 | `POST` | `/api/v1/analysis-jobs` | bearer | Submit an analysis job → `202` + job id |
 | `GET` | `/api/v1/analysis-jobs` | bearer | List jobs (filter: `status`, cursor pagination) |
 | `GET` | `/api/v1/analysis-jobs/{job_id}` | bearer | Job state; on success `event_id` points at the result event |
+| `POST` | `/api/v1/media` | bearer | Upload image bytes → `201` + deduplicated `asset://` reference |
 | `POST` | `/api/v1/events` | bearer | Ingest an event → `202`; **idempotent on `event_id`** |
 | `GET` | `/api/v1/events` | bearer | List events (filter: `source_id`, `domain`, time window, cursor pagination) |
 | `GET` | `/api/v1/events/{event_id}` | bearer | One event |
@@ -47,6 +48,27 @@ curl -X POST http://localhost:8000/api/v1/analysis-jobs \
 ```
 
 `Idempotency-Key` makes retries safe: the same key returns the same job.
+
+## Uploading media
+
+Job submission takes `asset://` references; `POST /api/v1/media` is how
+clients get them:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/media \
+  -H "Authorization: Bearer $VISION_API_TOKEN" \
+  -H "Content-Type: image/png" \
+  --data-binary @frame.png
+→ 201 {"asset_ref": "asset://uploads/<sha256>", "bytes": 12345, "content_type": "image/png"}
+```
+
+- The body is **decoded** to validate it (Pillow), never trusted from
+  the `Content-Type` header; non-image/truncated → `400`, decodable but
+  disallowed format → `415`.
+- Streaming size cap: `VISION_MEDIA_MAX_BYTES` (default 20 MiB) → `413`.
+- Store quota: `VISION_MEDIA_MAX_TOTAL_BYTES` (default 512 MiB) → `507`.
+- Identical bytes deduplicate to the same `asset_ref` (content-addressed
+  by SHA-256) and never re-count against quota.
 
 ## Errors
 

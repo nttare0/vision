@@ -18,10 +18,11 @@ for p in (str(API_SRC), str(CONTRACTS_SRC), str(CORE_SRC)):
         sys.path.insert(0, p)
 
 from vision_api import create_app  # noqa: E402
-from vision_contracts import Event, Provenance  # noqa: E402
+from vision_contracts import Event, JobStatus, Provenance  # noqa: E402
 from vision_core import AnalysisWorker, VisionEngine  # noqa: E402
 from vision_core.providers import MockProvider, ProviderRouter  # noqa: E402
 from vision_core.storage import (  # noqa: E402
+    LocalMediaStorage,
     SqliteEventRepository,
     SqliteJobStore,
 )
@@ -65,14 +66,17 @@ def env(tmp_path) -> SimpleNamespace:
     )
     jobs = SqliteJobStore(tmp_path / "jobs.db")
     events = SqliteEventRepository(tmp_path / "events.db")
-    worker = AnalysisWorker(engine=engine, jobs=jobs, events=events)
+    media = LocalMediaStorage(tmp_path / "media")
+    worker = AnalysisWorker(engine=engine, jobs=jobs, events=events, media=media)
     app = create_app(
-        worker=worker, jobs=jobs, events=events, api_token=TOKEN
+        worker=worker, jobs=jobs, events=events, api_token=TOKEN, media=media
     )
     client = httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     )
-    return SimpleNamespace(client=client, jobs=jobs, events=events, worker=worker)
+    return SimpleNamespace(
+        client=client, jobs=jobs, events=events, worker=worker, media=media
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -446,5 +450,164 @@ class TestTrustedProxyRateLimit:
             )
             assert again.status_code == 429
             assert "Retry-After" in again.headers
+        finally:
+            await client.aclose()
+
+
+# --------------------------------------------------------------------------- #
+# Media upload (P1): authenticated ingestion → scoped asset:// references
+# --------------------------------------------------------------------------- #
+def _png_bytes(color: str = "red") -> bytes:
+    import io as _io
+
+    from PIL import Image as _Image
+
+    buf = _io.BytesIO()
+    _Image.new("RGB", (8, 8), color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+class TestMediaUpload:
+    async def test_upload_requires_auth(self, env):
+        r = await env.client.post("/api/v1/media", content=b"x")
+        assert r.status_code == 401
+
+    async def test_valid_png_returns_scoped_asset_ref(self, env):
+        data = _png_bytes()
+        r = await env.client.post(
+            "/api/v1/media",
+            content=data,
+            headers={**_auth(), "Content-Type": "image/png"},
+        )
+        assert r.status_code == 201
+        body = r.json()
+        assert body["asset_ref"].startswith("asset://uploads/")
+        assert body["bytes"] == len(data)
+        assert body["content_type"] == "image/png"
+        assert await env.media.get(body["asset_ref"]) == data
+
+    async def test_upload_feeds_a_job_end_to_end(self, env):
+        up = await env.client.post(
+            "/api/v1/media", content=_png_bytes(), headers=_auth()
+        )
+        assert up.status_code == 201
+        ref = up.json()["asset_ref"]
+        submitted = await env.client.post(
+            "/api/v1/analysis-jobs",
+            json={**JOB_BODY, "media": [ref]},
+            headers=_auth(),
+        )
+        assert submitted.status_code == 202
+        done = await env.worker.run_once()
+        assert done is not None
+        assert done.status is JobStatus.SUCCEEDED
+        event = await env.events.get(done.event_id)
+        assert event is not None
+        assert event.asset_refs == [ref]
+
+    async def test_oversized_upload_rejected_while_streaming(self, env):
+        app = create_app(
+            worker=env.worker,
+            jobs=env.jobs,
+            events=env.events,
+            api_token=TOKEN,
+            media=env.media,
+            media_max_bytes=32,
+        )
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        )
+        try:
+            r = await client.post(
+                "/api/v1/media", content=_png_bytes(), headers=_auth()
+            )
+            assert r.status_code == 413
+        finally:
+            await client.aclose()
+
+    async def test_non_image_payload_rejected(self, env):
+        r = await env.client.post(
+            "/api/v1/media", content=b"definitely not an image", headers=_auth()
+        )
+        assert r.status_code == 400
+        assert "decodable" in r.json()["detail"]
+
+    async def test_truncated_png_rejected(self, env):
+        png = _png_bytes()
+        r = await env.client.post(
+            "/api/v1/media", content=png[: len(png) // 2], headers=_auth()
+        )
+        assert r.status_code == 400
+
+    async def test_decodable_but_unsupported_format_rejected(self, env):
+        import io as _io
+
+        from PIL import Image as _Image
+
+        buf = _io.BytesIO()
+        _Image.new("RGB", (8, 8)).save(buf, format="TIFF")
+        r = await env.client.post(
+            "/api/v1/media", content=buf.getvalue(), headers=_auth()
+        )
+        assert r.status_code == 415
+
+    async def test_duplicate_uploads_share_one_asset(self, env):
+        data = _png_bytes("green")
+        first = await env.client.post(
+            "/api/v1/media", content=data, headers=_auth()
+        )
+        second = await env.client.post(
+            "/api/v1/media", content=data, headers=_auth()
+        )
+        assert first.status_code == 201
+        assert second.status_code == 201
+        assert first.json()["asset_ref"] == second.json()["asset_ref"]
+
+    async def test_quota_exhaustion_rejected(self, env):
+        first, second = _png_bytes("red"), _png_bytes("blue")
+        # Quota fits exactly one of the two distinct images.
+        app = create_app(
+            worker=env.worker,
+            jobs=env.jobs,
+            events=env.events,
+            api_token=TOKEN,
+            media=env.media,
+            media_max_total_bytes=len(first) + 10,
+        )
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        )
+        try:
+            ok = await client.post(
+                "/api/v1/media", content=first, headers=_auth()
+            )
+            assert ok.status_code == 201
+            full = await client.post(
+                "/api/v1/media", content=second, headers=_auth()
+            )
+            assert full.status_code == 507
+            # Re-uploading the already-stored bytes is free (deduplicated).
+            again = await client.post(
+                "/api/v1/media", content=first, headers=_auth()
+            )
+            assert again.status_code == 201
+        finally:
+            await client.aclose()
+
+    async def test_upload_without_media_storage_is_503(self, env):
+        app = create_app(
+            worker=env.worker,
+            jobs=env.jobs,
+            events=env.events,
+            api_token=TOKEN,
+        )
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        )
+        try:
+            r = await client.post(
+                "/api/v1/media", content=_png_bytes(), headers=_auth()
+            )
+            assert r.status_code == 503
         finally:
             await client.aclose()
