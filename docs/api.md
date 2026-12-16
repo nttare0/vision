@@ -9,7 +9,7 @@ running. All routes live under `/api/v1`.
 |---|---|---|---|
 | `GET` | `/api/v1/health` | **none** (probe-safe) | Component status (`events`, `jobs`), queue depth, `ok`/`degraded` |
 | `POST` | `/api/v1/analysis-jobs` | bearer | Submit an analysis job → `202` + job id |
-| `GET` | `/api/v1/analysis-jobs/{job_id}` | bearer | Job state, result, `error_category` on failure |
+| `GET` | `/api/v1/analysis-jobs/{job_id}` | bearer | Job state; on success `event_id` points at the result event |
 | `POST` | `/api/v1/events` | bearer | Ingest an event → `202`; **idempotent on `event_id`** |
 | `GET` | `/api/v1/events` | bearer | List events (filter: `source_id`, `domain`, time window, cursor pagination) |
 | `GET` | `/api/v1/events/{event_id}` | bearer | One event |
@@ -59,7 +59,9 @@ All errors use FastAPI's shape: `{"detail": <str or dict>}`.
 | `503` | Audit endpoint when no audit store is wired |
 
 Job failures are **not** HTTP errors — poll the job: `status: failed` with
-`error_category` (`authentication`, `rate_limit`, `timeout`, …).
+`error_category` (`authentication`, `rate_limit`, `timeout`, …). On
+success the job carries `event_id`: fetch the analysis result with
+`GET /api/v1/events/{event_id}`.
 
 ## Event ingest
 

@@ -245,6 +245,20 @@ class TestJobStore:
             await store.update(make_job())
         store.close()
 
+    async def test_event_id_roundtrips_through_update(self, tmp_path):
+        """The worker links a succeeded job to its result event."""
+        store = SqliteJobStore(tmp_path / "jobs.db")
+        job = await store.submit(make_job())
+        job.event_id = "evt-123"
+        await store.update(job)
+        loaded = await store.get(job.job_id)
+        assert loaded is not None
+        assert loaded.event_id == "evt-123"
+        # and jobs that never succeeded keep the null link
+        fresh = await store.submit(make_job(idempotency_key="other"))
+        assert fresh.event_id is None
+        store.close()
+
     async def test_list_by_status(self, tmp_path):
         store = SqliteJobStore(tmp_path / "jobs.db")
         a = await store.submit(make_job())

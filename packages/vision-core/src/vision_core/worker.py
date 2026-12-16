@@ -162,7 +162,11 @@ class AnalysisWorker:
             request = AnalysisRequest(**job.payload)
             parts = await self._load_parts(request)
             result = await self._engine.analyze(request, parts)
-            await self._events.add(event_from_result(request, result))
+            event = event_from_result(request, result)
+            await self._events.add(event)
+            # Link the job to its result so GET /jobs/{id} can point
+            # clients at the retrievable event (API contract).
+            job.event_id = event.event_id
             job.transition(JobStatus.SUCCEEDED)
         except Exception as exc:  # noqa: BLE001 - normalized into job state
             job.error_category = error_category(exc)

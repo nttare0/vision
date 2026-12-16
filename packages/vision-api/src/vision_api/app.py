@@ -80,6 +80,9 @@ class JobView(BaseModel):
     status: JobStatus
     attempts: int
     error_category: str | None = None
+    # Set once the job succeeded: fetch the result via
+    # GET /api/v1/events/{event_id}.
+    event_id: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -100,6 +103,7 @@ def _job_view(job) -> JobView:
         status=job.status,
         attempts=job.attempts,
         error_category=job.error_category,
+        event_id=job.event_id,
         created_at=job.created_at,
         updated_at=job.updated_at,
     )
