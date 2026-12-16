@@ -10,6 +10,7 @@ import pytest
 
 from homeassistant.components.conversation import ConversationInput
 from homeassistant.core import Context
+from homeassistant.exceptions import ServiceValidationError
 
 import custom_components.llmvision as init_module
 from custom_components.llmvision import voice as voice_module
@@ -567,4 +568,99 @@ class TestEntryWiring:
             "custom_components.llmvision.voice.unregister_voice_agent"
         ) as unreg:
             assert await init_module.async_unload_entry(hass, entry) is True
-        unreg.assert_not_called()
+            unreg.assert_not_called()
+
+
+class TestAnnounce:
+    """llmvision.announce: analyze a camera, speak the result."""
+
+    @staticmethod
+    def _hass(*tts_entities: str) -> Mock:
+        hass = Mock()
+        hass.states.async_entity_ids.return_value = list(tts_entities)
+        hass.services.has_service.return_value = True
+        hass.services.async_call = AsyncMock()
+        return hass
+
+    async def test_announcement_speaks_the_analysis(self):
+        hass = self._hass("tts.google_en")
+        analyze = AsyncMock(return_value="A person is at the front door")
+        with patch.object(voice_module, "analyze_camera", analyze):
+            await voice_module.async_announce(
+                hass, "entry-1", "camera.front_door", "anyone there?"
+            )
+        analyze.assert_awaited_once_with(
+            hass, "entry-1", "camera.front_door", "anyone there?"
+        )
+        hass.services.async_call.assert_awaited_once()
+        domain, service, data = hass.services.async_call.await_args.args
+        assert (domain, service) == ("tts", "tts.speak")
+        assert data["message"] == "A person is at the front door"
+        assert data["entity_id"] == "tts.google_en"  # default engine
+
+    async def test_explicit_tts_entity_wins(self):
+        hass = self._hass("tts.google_en")
+        analyze = AsyncMock(return_value="ok")
+        with patch.object(voice_module, "analyze_camera", analyze):
+            await voice_module.async_announce(
+                hass,
+                "entry-1",
+                "camera.front_door",
+                None,
+                tts_entity="tts.custom",
+            )
+        data = hass.services.async_call.await_args.args[2]
+        assert data["entity_id"] == "tts.custom"
+
+    async def test_missing_question_uses_the_default(self):
+        hass = self._hass("tts.google_en")
+        analyze = AsyncMock(return_value="ok")
+        with patch.object(voice_module, "analyze_camera", analyze):
+            await voice_module.async_announce(hass, "entry-1", "camera.one", None)
+        assert analyze.await_args.args[3] == voice_module._ANNOUNCE_QUESTION_DEFAULT
+
+    async def test_no_tts_engine_raises(self):
+        hass = self._hass()  # no engines configured
+        analyze = AsyncMock(return_value="ok")
+        with patch.object(voice_module, "analyze_camera", analyze):
+            with pytest.raises(ServiceValidationError, match="text-to-speech"):
+                await voice_module.async_announce(hass, "entry-1", "camera.one", "hi")
+
+    async def test_camera_is_required(self):
+        with pytest.raises(ServiceValidationError, match="camera"):
+            await voice_module.async_announce(self._hass(), "entry-1", None, "hi")
+
+    async def test_analysis_failure_is_raised_verbatim(self):
+        analyze = AsyncMock(
+            side_effect=ServiceValidationError(
+                "No cameras available - all cameras offline or unavailable"
+            )
+        )
+        hass = self._hass("tts.google_en")
+        with patch.object(voice_module, "analyze_camera", analyze):
+            with pytest.raises(ServiceValidationError, match="No cameras available"):
+                await voice_module.async_announce(hass, "entry-1", "camera.one", "hi")
+
+    async def test_provider_failure_becomes_a_friendly_error(self):
+        analyze = AsyncMock(
+            side_effect=voice_module._ProviderFailure("invalid_provider")
+        )
+        hass = self._hass("tts.google_en")
+        with patch.object(voice_module, "analyze_camera", analyze):
+            with pytest.raises(ServiceValidationError) as excinfo:
+                await voice_module.async_announce(hass, "entry-1", "camera.one", "hi")
+        assert str(excinfo.value) == voice_module._PROVIDER_FAILED
+
+    async def test_announcement_timeout_raises_a_friendly_error(self, monkeypatch):
+        monkeypatch.setattr(voice_module, "VOICE_TIMEOUT_SECONDS", 0.01)
+
+        async def _slow(*_args, **_kwargs):
+            import asyncio
+
+            await asyncio.sleep(0.2)
+            return "too late"
+
+        hass = self._hass("tts.google_en")
+        with patch.object(voice_module, "analyze_camera", _slow):
+            with pytest.raises(ServiceValidationError, match="too long"):
+                await voice_module.async_announce(hass, "entry-1", "camera.one", "hi")

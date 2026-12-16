@@ -949,6 +949,19 @@ def setup(hass, config):
         )
         return {"events": events or []}
 
+    async def announce(data_call):
+        """Handle the service call to analyze a camera and speak the result."""
+        from .voice import async_announce  # local import: avoids a load-order cycle
+
+        await async_announce(
+            hass,
+            entry_id=data_call.data.get(PROVIDER),
+            camera=data_call.data.get("camera"),
+            question=data_call.data.get(MESSAGE),
+            tts_entity=data_call.data.get("tts_entity"),
+            context=data_call.context,
+        )
+
     # Register actions
     hass.services.register(
         DOMAIN,
@@ -982,6 +995,7 @@ def setup(hass, config):
         get_events,
         supports_response=SupportsResponse.ONLY,
     )
+    hass.services.register(DOMAIN, "announce", announce)
     hass.http.register_view(TimelineEventsView)
     hass.http.register_view(TimelineEventView)
     hass.http.register_view(TimelineEventCreateView)
