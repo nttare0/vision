@@ -52,6 +52,10 @@ _PROVIDER_FAILED = (
     "Sorry, I could not get a reply from the AI service. "
     "Please check that it is configured and running."
 )
+# How many conversations keep a remembered turn, and how much of the
+# previous answer is replayed into the prompt as context.
+_MEMORY_MAX_CONVERSATIONS = 20
+_CONTEXT_ANSWER_CHARS = 300
 
 
 def pick_camera(hass: HomeAssistant, text: str) -> str | None:
@@ -102,6 +106,8 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
+        # conversation_id -> last successful turn (camera, question, answer)
+        self._turns: dict[str, dict[str, str]] = {}
 
     @property
     def supported_languages(self) -> list[str] | Literal["*"]:
@@ -113,15 +119,22 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
         text = (user_input.text or "").strip()
         if not text:
             return _result(user_input, _NO_SPEECH)
+        last_turn = self._last_turn(user_input.conversation_id)
+        context = self._continuation(last_turn) if last_turn else ""
         camera = pick_camera(self.hass, text)
         if camera is None:
-            cameras = list(self.hass.states.async_entity_ids("camera"))
-            return _result(
-                user_input, _NO_CAMERA if not cameras else _ASK_CAMERA
-            )
+            if last_turn and self.hass.states.get(last_turn["camera"]) is not None:
+                # Follow-up: keep discussing the camera from the last turn.
+                camera = last_turn["camera"]
+            else:
+                cameras = list(self.hass.states.async_entity_ids("camera"))
+                return _result(
+                    user_input, _NO_CAMERA if not cameras else _ASK_CAMERA
+                )
         try:
             answer = await asyncio.wait_for(
-                self._analyze(camera, text), timeout=VOICE_TIMEOUT_SECONDS
+                self._analyze(camera, text, context=context),
+                timeout=VOICE_TIMEOUT_SECONDS,
             )
         except ServiceValidationError as exc:
             # Camera offline / no image — the message is already user-facing
@@ -135,15 +148,18 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
         except Exception:  # noqa: BLE001 - a failed analysis must still answer
             _LOGGER.exception("voice analysis failed (camera=%s)", camera)
             return _result(user_input, _ANALYSIS_FAILED)
+        # Remember only successful turns — errors must not overwrite context.
+        self._remember(user_input.conversation_id, camera, text, answer)
         return _result(user_input, answer)
 
-    async def _analyze(self, camera: str, text: str) -> str:
+    async def _analyze(self, camera: str, text: str, context: str = "") -> str:
         """Run one image analysis through the service pipeline."""
         from . import ServiceCallData  # local import: avoids a load-order cycle
 
+        prompt = _PROMPT_PREFIX + (f"{context} " if context else "") + text
         data = {
             PROVIDER: self.entry.entry_id,
-            MESSAGE: _PROMPT_PREFIX + text,
+            MESSAGE: prompt,
             IMAGE_ENTITY: [camera],
         }
         call = ServiceCallData(SimpleNamespace(data=data))
@@ -168,6 +184,38 @@ class LLMVisionConversationAgent(AbstractConversationAgent):
             raise _ProviderFailure(str(exc)) from exc
         answer = (response or {}).get("response_text")
         return str(answer) if answer else _EMPTY_ANSWER
+
+    def _remember(
+        self, conversation_id: str | None, camera: str, question: str, answer: str
+    ) -> None:
+        """Store the last successful turn for follow-up questions."""
+        cid = conversation_id or "_default"
+        # Re-insert so active conversations stay warm under the cap.
+        self._turns.pop(cid, None)
+        self._turns[cid] = {"camera": camera, "question": question, "answer": answer}
+        while len(self._turns) > _MEMORY_MAX_CONVERSATIONS:
+            self._turns.pop(next(iter(self._turns)))
+
+    def _last_turn(self, conversation_id: str | None) -> dict[str, str] | None:
+        """Return the last successful turn of this conversation, if any."""
+        return self._turns.get(conversation_id or "_default")
+
+    def _continuation(self, last_turn: dict[str, str]) -> str:
+        """Describe the previous turn so follow-up pronouns make sense."""
+        camera = last_turn["camera"]
+        name = camera
+        state = self.hass.states.get(camera)
+        if state is not None and state.attributes.get("friendly_name"):
+            name = str(state.attributes["friendly_name"])
+        answer = str(last_turn["answer"])
+        if len(answer) > _CONTEXT_ANSWER_CHARS:
+            answer = answer[:_CONTEXT_ANSWER_CHARS].rsplit(" ", 1)[0] + "..."
+        return (
+            "Ongoing conversation, follow-up question. "
+            f'Camera under discussion: "{name}". '
+            f'Previously you were asked: "{last_turn["question"]}" '
+            f'and answered: "{answer}".'
+        )
 
 
 def register_voice_agent(hass: HomeAssistant, entry: ConfigEntry) -> None:
