@@ -9,7 +9,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 API_SRC = REPO_ROOT / "packages" / "vision-api" / "src"
 CORE_SRC = REPO_ROOT / "packages" / "vision-core" / "src"
 CONTRACTS_SRC = REPO_ROOT / "packages" / "vision-contracts" / "src"
-for p in (str(API_SRC), str(CONTRACTS_SRC), str(CORE_SRC)):
+DETECT_SRC = REPO_ROOT / "packages" / "vision-detect" / "src"
+for p in (str(API_SRC), str(CONTRACTS_SRC), str(CORE_SRC), str(DETECT_SRC)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -129,8 +130,11 @@ class TestDeployArtifacts:
             compose = yaml.safe_load(fh)
         services = compose["services"]
         assert {"api", "worker"} <= set(services)
-        # both roles share the data volume; api exposes the port + healthcheck
-        assert services["api"]["volumes"] == services["worker"]["volumes"]
+        # both roles share the data volume; the worker additionally mounts
+        # the read-only model directory for the detection profile
+        assert services["api"]["volumes"] == ["vision-data:/data"]
+        assert services["worker"]["volumes"][0] == "vision-data:/data"
+        assert any("/models" in v for v in services["worker"]["volumes"])
         assert services["api"]["ports"]
         assert "healthcheck" in services["api"]
         assert compose["volumes"]
@@ -160,6 +164,107 @@ class TestDeployArtifacts:
         doc = (REPO_ROOT / "docs" / "operations.md").read_text().lower()
         for section in ("install", "upgrade", "backup", "troubleshoot", "health"):
             assert section in doc
+
+    def test_dockerfile_defines_optional_detection_target(self):
+        dockerfile = (REPO_ROOT / "deploy" / "Dockerfile").read_text()
+        assert "AS runtime" in dockerfile
+        assert "FROM runtime AS detect" in dockerfile
+        assert "--target detect" in dockerfile  # usage is documented
+        assert "./packages/vision-detect" in dockerfile
+        # the default (last) stage stays the lean api image
+        assert dockerfile.rstrip().splitlines()[-1].startswith("CMD")
+
+    def test_compose_worker_uses_detection_profile(self):
+        import yaml
+
+        with open(REPO_ROOT / "deploy" / "docker-compose.local.yml") as fh:
+            compose = yaml.safe_load(fh)
+        api = compose["services"]["api"]
+        worker = compose["services"]["worker"]
+        assert api["build"]["target"] == "api"
+        assert worker["build"]["target"] == "detect"
+        for var in (
+            "VISION_DETECTION_MODEL",
+            "VISION_DETECTION_LAYOUT",
+            "VISION_DETECTION_LABELS",
+            "VISION_DETECTION_INPUT_SIZE",
+            "VISION_DETECTION_CONF",
+        ):
+            assert var in worker["environment"]
+        assert any("/models" in v for v in worker["volumes"])
+
+    def test_env_example_documents_detection(self):
+        env = (REPO_ROOT / "deploy" / "env.example").read_text()
+        for var in (
+            "VISION_MODELS_DIR",
+            "VISION_DETECTION_MODEL",
+            "VISION_DETECTION_LAYOUT",
+            "VISION_DETECTION_LABELS",
+            "VISION_DETECTION_INPUT_SIZE",
+            "VISION_DETECTION_CONF",
+        ):
+            assert var in env
+
+
+class TestDetectorStartupCheck:
+    """Roadmap step 2: a configured model is opened and checked at boot."""
+
+    _MODEL = REPO_ROOT / "tests" / "fixtures" / "toy_yolo.onnx"
+
+    def test_missing_model_fails_fast(self, tmp_path):
+        pytest.importorskip("onnxruntime")
+        with pytest.raises(FileNotFoundError, match="ONNX model not found"):
+            build_worker_from_env(
+                _env(tmp_path, VISION_DETECTION_MODEL=str(tmp_path / "nope.onnx"))
+            )
+
+    def test_corrupt_model_fails_with_clear_error(self, tmp_path):
+        pytest.importorskip("onnxruntime")
+        junk = tmp_path / "broken.onnx"
+        junk.write_bytes(b"this is not an onnx graph")
+        with pytest.raises(RuntimeError, match="cannot be opened"):
+            build_worker_from_env(
+                _env(tmp_path, VISION_DETECTION_MODEL=str(junk))
+            )
+
+    def test_valid_model_is_verified_and_reported(self, tmp_path):
+        pytest.importorskip("onnxruntime")
+        worker = build_worker_from_env(
+            _env(
+                tmp_path,
+                VISION_DETECTION_MODEL=str(self._MODEL),
+                VISION_DETECTION_LAYOUT="yolo",
+                VISION_DETECTION_LABELS="person,car,dog",
+            )
+        )
+        status = worker.detector_status()
+        assert status["enabled"] is True
+        assert status["model"] == "toy_yolo.onnx"
+        assert status["layout"] == "yolo"
+        assert status["model_path"] == str(self._MODEL)
+
+    def test_detector_disabled_without_env(self, tmp_path):
+        worker = build_worker_from_env(_env(tmp_path))
+        assert worker.detector_status() == {"enabled": False}
+
+    async def test_health_reports_detector_component(self, tmp_path):
+        import httpx
+
+        pytest.importorskip("onnxruntime")
+        app = build_app_from_env(
+            _env(tmp_path, VISION_DETECTION_MODEL=str(self._MODEL))
+        )
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        )
+        try:
+            r = await client.get("/api/v1/health")
+            assert r.status_code == 200
+            detector = r.json()["components"]["detector"]
+            assert detector["status"] == "ok"
+            assert "toy_yolo.onnx" in detector["detail"]
+        finally:
+            await client.aclose()
 
 
 class TestStaleSweep:

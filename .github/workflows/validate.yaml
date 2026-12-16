@@ -34,3 +34,25 @@ jobs:
         uses: "hacs/action@main"
         with:
           category: "integration"
+
+  build-vision-detect:
+    name: Build vision-detect
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build wheel and sdist
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --outdir dist packages/vision-detect
+
+      - name: Install the wheel and import it
+        run: |
+          python -m pip install dist/*.whl
+          python -c "import vision_detect; print(vision_detect.__version__)"

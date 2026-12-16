@@ -103,6 +103,13 @@ class TestHealth:
         assert "api_key" not in text
         assert "authorization" not in text
 
+    async def test_health_reports_detector_status(self, tmp_path):
+        env = _build(tmp_path)
+        r = await env.client.get("/api/v1/health")
+        detector = r.json()["components"]["detector"]
+        assert detector["status"] == "ok"
+        assert detector["detail"] == "disabled"  # no VISION_DETECTION_MODEL
+
 
 # --------------------------------------------------------------------------- #
 # Audit trail (blueprint: rejected and audited)
