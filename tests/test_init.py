@@ -196,8 +196,12 @@ class TestEntryLifecycle:
             ok = await async_setup_entry(hass, entry)
 
         assert ok is True
-        hass.config_entries.async_forward_entry_setups.assert_awaited_once_with(
+        # calendar for the Settings entry + component-wide usage sensors
+        hass.config_entries.async_forward_entry_setups.assert_any_await(
             entry, ["calendar"]
+        )
+        hass.config_entries.async_forward_entry_setups.assert_any_await(
+            entry, ["sensor"]
         )
         timeline_instance._cleanup.assert_awaited_once()
 
