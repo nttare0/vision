@@ -8,6 +8,8 @@ a normalized event, and retry transient failures with bounded attempts.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import logging
 import random
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
@@ -37,13 +39,19 @@ from .providers.protocol import ContentPart
 from .storage.repository import EventRepository, JobStore, MediaStorage
 
 
-def event_from_result(request: AnalysisRequest, result: AnalysisResult) -> Event:
+def event_from_result(
+    request: AnalysisRequest,
+    result: AnalysisResult,
+    *,
+    extra_asset_refs: list[str] | None = None,
+) -> Event:
     """Normalize an engine result into the canonical event.
 
     Deterministic event id: replaying the same request overwrites the same
     row instead of duplicating the event — shared by the worker and the
     edge agent so both produce identical events for identical inputs.
-    Detections (the ONNX path's output) ride along on the event.
+    Detections (the ONNX path's output) ride along on the event;
+    ``extra_asset_refs`` adds derived artifacts (e.g. the annotated frame).
     """
     return Event(
         event_id=request.request_id,
@@ -51,10 +59,13 @@ def event_from_result(request: AnalysisRequest, result: AnalysisResult) -> Event
         domain=request.domain,
         event_type=request.task,
         summary=result.text or "",
-        asset_refs=list(request.media),
+        asset_refs=list(request.media) + list(extra_asset_refs or []),
         detections=list(result.detections),
         provenance=result.provenance,
     )
+
+
+logger = logging.getLogger("vision_core.worker")
 
 
 class SupportsDetection(Protocol):
@@ -62,7 +73,9 @@ class SupportsDetection(Protocol):
 
     Kept structural so vision-core does not depend on vision-detect (or
     on ONNX Runtime): any object with ``detect(bytes, frame_id=…)`` and a
-    ``model_name`` attribute plugs in.
+    ``model_name`` attribute plugs in. Detectors may additionally
+    implement ``annotate(data, detections) -> bytes`` (rendered frame);
+    when present the worker stores it as an extra ``asset://`` ref.
     """
 
     model_name: str
@@ -185,13 +198,16 @@ class AnalysisWorker:
             if not job.payload:
                 raise ValueError("job has no payload")
             request = AnalysisRequest(**job.payload)
+            extra_refs: list[str] = []
             if self._detector is not None and request.task == "detect":
                 # Local ONNX path (blueprint P1): no provider call at all.
-                result = await self._run_detection(request)
+                result, annotated_ref = await self._run_detection(request)
+                if annotated_ref:
+                    extra_refs.append(annotated_ref)
             else:
                 parts = await self._load_parts(request)
                 result = await self._engine.analyze(request, parts)
-            event = event_from_result(request, result)
+            event = event_from_result(request, result, extra_asset_refs=extra_refs)
             await self._events.add(event)
             # Link the job to its result so GET /jobs/{id} can point
             # clients at the retrievable event (API contract).
@@ -216,13 +232,17 @@ class AnalysisWorker:
         await self._jobs.update(job)
         return job
 
-    async def _run_detection(self, request: AnalysisRequest) -> AnalysisResult:
+    async def _run_detection(
+        self, request: AnalysisRequest
+    ) -> tuple[AnalysisResult, str | None]:
         """Run the local ONNX detector over the request's first asset.
 
         No provider call: inference happens on this machine (blueprint P1
         detection path). Requires an ``asset://`` media reference — the
         detector consumes raw bytes, so the VLM content parts are never
-        built.
+        built. When the detector can render annotations, the annotated
+        frame is stored too and its ``asset://`` ref is returned alongside
+        the result (best-effort: annotation failures never fail the job).
         """
         if not request.media:
             raise ValueError("detection requires at least one media asset")
@@ -235,6 +255,7 @@ class AnalysisWorker:
         detections = await asyncio.to_thread(
             self._detector.detect, data, frame_id=request.request_id
         )
+        annotated_ref = await self._store_annotation(data, detections)
         counts: dict[str, int] = {}
         for det in detections:
             counts[det.label] = counts.get(det.label, 0) + 1
@@ -244,7 +265,7 @@ class AnalysisWorker:
             else "detected: "
             + ", ".join(f"{label} ×{count}" for label, count in sorted(counts.items()))
         )
-        return AnalysisResult(
+        result = AnalysisResult(
             request_id=request.request_id,
             task=request.task,
             text=summary,
@@ -257,6 +278,21 @@ class AnalysisWorker:
                 model_name=self._detector.model_name,
             ),
         )
+        return result, annotated_ref
+
+    async def _store_annotation(self, data: bytes, detections: list) -> str | None:
+        """Render + store the annotated frame; None when unsupported/failed."""
+        annotate = getattr(self._detector, "annotate", None)
+        if annotate is None or self._media is None:
+            return None
+        try:
+            rendered = await asyncio.to_thread(annotate, data, detections)
+            ref = f"asset://annotated/{hashlib.sha256(rendered).hexdigest()}.png"
+            await self._media.put(ref, rendered)
+            return ref
+        except Exception:  # noqa: BLE001 - decoration must not fail the job
+            logger.warning("annotation failed", exc_info=True)
+            return None
 
     async def _load_parts(self, request: AnalysisRequest) -> list[ContentPart]:
         parts: list[ContentPart] = []

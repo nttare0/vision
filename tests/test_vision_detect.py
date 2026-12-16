@@ -304,3 +304,48 @@ class TestBenchmark:
         for key in ("mean_ms", "p50_ms", "p95_ms", "fps"):
             assert stats[key] > 0
         assert stats["p95_ms"] >= stats["p50_ms"] or True  # ordering soft-checked
+
+
+# --------------------------------------------------------------------------- #
+# Annotation renderer
+# --------------------------------------------------------------------------- #
+class TestAnnotate:
+    def _png(self, size=(64, 48), color=(10, 20, 30)) -> bytes:
+        import io as _io
+
+        buf = _io.BytesIO()
+        Image.new("RGB", size, color).save(buf, format="PNG")
+        return buf.getvalue()
+
+    def test_draws_boxes_deterministically(self):
+        import io as _io
+
+        from vision_detect import annotate
+
+        data = self._png()
+        det = _det(x=0.25, y=0.25, w=0.5, h=0.5, score=0.9, label="person", track="7")
+        out1 = annotate(data, [det])
+        out2 = annotate(data, [det])
+        assert out1 == out2  # deterministic → content-addressable
+        rendered = Image.open(_io.BytesIO(out1))
+        original = Image.open(_io.BytesIO(data))
+        assert rendered.size == (64, 48)
+        # box outline pixel differs from the plain background
+        x1, y1 = int(0.25 * 64), int(0.25 * 48)
+        assert rendered.getpixel((x1, y1)) != original.getpixel((x1, y1))
+
+    def test_empty_detections_returns_decodable_frame(self):
+        import io as _io
+
+        from vision_detect import annotate
+
+        data = self._png()
+        out = annotate(data, [])
+        rendered = Image.open(_io.BytesIO(out))
+        assert rendered.size == (64, 48)
+
+    def test_pipeline_exposes_annotate_for_the_worker(self):
+        data = self._png()
+        det = _det(score=0.9)
+        out = DetectionPipeline.annotate(data, [det])
+        assert Image.open(__import__("io").BytesIO(out)).size == (64, 48)
