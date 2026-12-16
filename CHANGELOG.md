@@ -6,6 +6,13 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- API: events now expose their structured `detections` (bbox, label,
+  confidence, frame_id, track_id) on `GET /api/v1/events/{event_id}` and
+  the event list, and detection jobs publish per-label `count.<label>`
+  metrics.
+
 ### Fixed
 
 - Test suite: one test drives the worker CLI with `asyncio.run()`,

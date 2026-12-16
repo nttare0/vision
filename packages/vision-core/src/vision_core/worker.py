@@ -52,6 +52,9 @@ def event_from_result(
     edge agent so both produce identical events for identical inputs.
     Detections (the ONNX path's output) ride along on the event;
     ``extra_asset_refs`` adds derived artifacts (e.g. the annotated frame).
+    The detector's per-label ``data["counts"]`` become numeric
+    ``count.<label>`` metrics; any other provider ``data`` stays out of
+    metrics, which are numbers only.
     """
     return Event(
         event_id=request.request_id,
@@ -59,10 +62,34 @@ def event_from_result(
         domain=request.domain,
         event_type=request.task,
         summary=result.text or "",
+        metrics=count_metrics(result.data),
         asset_refs=list(request.media) + list(extra_asset_refs or []),
         detections=list(result.detections),
         provenance=result.provenance,
     )
+
+
+def count_metrics(data: dict | None) -> dict[str, float | int]:
+    """Extract the detector's per-label counts as numeric metrics.
+
+    Only ``data["counts"]`` is read, and only str→number entries are
+    copied (``count.<label>`` keys). Arbitrary provider payloads —
+    text, nested objects, booleans — never enter ``Event.metrics``.
+    """
+    if not isinstance(data, dict):
+        return {}
+    counts = data.get("counts")
+    if not isinstance(counts, dict):
+        return {}
+    metrics: dict[str, float | int] = {}
+    for label, value in counts.items():
+        if (
+            isinstance(label, str)
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+        ):
+            metrics[f"count.{label}"] = value
+    return metrics
 
 
 logger = logging.getLogger("vision_core.worker")
