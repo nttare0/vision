@@ -102,6 +102,8 @@ class TestExecution:
         assert done.status is JobStatus.SUCCEEDED
         assert done.attempts == 1
         assert done.error_category is None
+        # the job links to the event it produced (API result contract)
+        assert done.event_id == request.request_id
         assert len(mock.calls) == 1
 
         event = await worker._events.get(request.request_id)
