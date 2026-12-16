@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
+from pathlib import Path
 from typing import Any
 
 from .const import (
@@ -31,15 +33,51 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+# Install mode of this integration's Vision Core (roadmap step 3):
+#   "installed" — vision-contracts/vision-core importable from the
+#                 environment (source tree or separately installed);
+#   "vendored"  — HACS artifact copy under custom_components/llmvision/vendor
+#                 (the deterministic mode for a clean HACS install);
+#   "legacy"    — neither importable: services keep working on the
+#                 original provider stack (a warning is logged).
+CORE_MODE = "legacy"
+_CORE_IMPORT_ERROR: Exception | None = None
+
 try:
     from vision_contracts import AnalysisRequest
     from vision_core import VisionEngine
     from vision_core.providers import AnthropicAdapter, OpenAIAdapter, ProviderRouter
     from vision_core.providers.protocol import ContentPart
 
-    _CORE_IMPORT_ERROR: Exception | None = None
-except ImportError as exc:  # packaged core not installed (HACS install)
-    _CORE_IMPORT_ERROR = exc
+    CORE_MODE = "installed"
+except ImportError:
+    # HACS installs only this directory — use the packaged copy.
+    _vendor_dir = Path(__file__).resolve().parent / "vendor"
+    if _vendor_dir.is_dir() and str(_vendor_dir) not in sys.path:
+        sys.path.insert(0, str(_vendor_dir))
+    try:
+        from vision_contracts import AnalysisRequest
+        from vision_core import VisionEngine
+        from vision_core.providers import (
+            AnthropicAdapter,
+            OpenAIAdapter,
+            ProviderRouter,
+        )
+        from vision_core.providers.protocol import ContentPart
+
+        CORE_MODE = "vendored"
+    except ImportError as exc:  # neither copy available
+        _CORE_IMPORT_ERROR = exc
+
+if CORE_MODE == "legacy":
+    # Safe to log: ImportError messages name modules only — never
+    # tokens, keys or user content (see security docs).
+    _LOGGER.warning(
+        "vision-core unavailable (%s) — running in legacy-only mode",
+        _CORE_IMPORT_ERROR,
+    )
+else:
+    _LOGGER.debug("vision-core loaded (%s mode)", CORE_MODE)
 
 
 class CoreUnsupported(Exception):

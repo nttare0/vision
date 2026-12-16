@@ -60,3 +60,67 @@ jobs:
           python -m pip install ./packages/vision-contracts
           python -m pip install dist/*.whl
           python -c "import vision_detect; print(vision_detect.__version__)"
+
+  hacs-artifact:
+    name: HACS artifact
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build the artifact (integration tree only)
+        run: |
+          # Exactly what HACS installs: custom_components/llmvision,
+          # including vendor/ — no repository packages/, no conftest.
+          rm -rf /tmp/hacs && mkdir -p /tmp/hacs
+          cp -r custom_components /tmp/hacs/
+
+      - name: Clean Home Assistant install + core-first provider path
+        run: |
+          python -m venv /tmp/hacs-venv
+          /tmp/hacs-venv/bin/pip install --upgrade pip
+          /tmp/hacs-venv/bin/pip install "homeassistant==2025.11.2"
+          /tmp/hacs-venv/bin/python -c "
+          import json, pathlib
+          reqs = json.loads(pathlib.Path('custom_components/llmvision/manifest.json').read_text())['requirements']
+          pathlib.Path('/tmp/reqs.txt').write_text('\n'.join(reqs))
+          "
+          /tmp/hacs-venv/bin/pip install -r /tmp/reqs.txt
+          cd /tmp/hacs
+          /tmp/hacs-venv/bin/python -c "
+          import asyncio, sys
+          from types import SimpleNamespace
+
+          from custom_components.llmvision import vision_core_bridge as bridge
+
+          assert bridge.CORE_MODE == 'vendored', bridge.CORE_MODE
+          assert bridge.build_engine('OpenAI', {'api_key': 'sk-test'}, 'gpt-test') is not None
+
+          async def post(url, headers, payload, timeout):
+              from vision_core.providers._http import TransportResult
+              return TransportResult(status=200, body={'choices': [{'message': {'content': 'core-ok'}}]})
+
+          async def main():
+              call = SimpleNamespace(
+                  message='hi', base64_images=[], filenames=[],
+                  temperature=0.2, max_tokens=100,
+                  response_format='text', structure=None,
+              )
+              text = await bridge.vision_request(
+                  hass=SimpleNamespace(data={}),
+                  provider_name='OpenAI',
+                  config={'api_key': 'sk-test'},
+                  call=call,
+                  model='gpt-test',
+                  transport=post,
+              )
+              assert text == 'core-ok'
+
+          asyncio.run(main())
+          print('clean HACS install: vendored core-first path OK')
+          "
