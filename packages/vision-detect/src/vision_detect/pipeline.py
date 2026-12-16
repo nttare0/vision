@@ -36,6 +36,13 @@ class DetectionPipeline:
         return detections
 
     @staticmethod
+    def annotate(data: bytes, detections: list[Detection]) -> bytes:
+        """Render boxes + labels onto the frame → PNG bytes."""
+        from .annotate import annotate as _annotate
+
+        return _annotate(data, detections)
+
+    @staticmethod
     def summarize(detections: list[Detection]) -> str:
         """One-line count summary for the event (deterministic ordering)."""
         if not detections:

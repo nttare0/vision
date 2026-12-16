@@ -611,3 +611,66 @@ class TestMediaUpload:
             assert r.status_code == 503
         finally:
             await client.aclose()
+
+
+# --------------------------------------------------------------------------- #
+# Media fetch (asset retrieval: uploads + derived annotated frames)
+# --------------------------------------------------------------------------- #
+class TestMediaFetch:
+    async def test_roundtrip_upload_then_fetch(self, env):
+        data = _png_bytes()
+        up = await env.client.post(
+            "/api/v1/media", content=data, headers=_auth()
+        )
+        assert up.status_code == 201
+        ref = up.json()["asset_ref"]
+        got = await env.client.get(
+            "/api/v1/media", params={"uri": ref}, headers=_auth()
+        )
+        assert got.status_code == 200
+        assert got.content == data
+        assert got.headers["content-type"].startswith("image/png")
+
+    async def test_fetch_requires_auth(self, env):
+        r = await env.client.get(
+            "/api/v1/media", params={"uri": "asset://uploads/x"}
+        )
+        assert r.status_code == 401
+
+    async def test_non_asset_uri_rejected(self, env):
+        r = await env.client.get(
+            "/api/v1/media", params={"uri": "/etc/passwd"}, headers=_auth()
+        )
+        assert r.status_code == 400
+
+    async def test_missing_asset_is_404(self, env):
+        r = await env.client.get(
+            "/api/v1/media",
+            params={"uri": "asset://uploads/does-not-exist"},
+            headers=_auth(),
+        )
+        assert r.status_code == 404
+
+    async def test_fetch_without_storage_is_503(self):
+        app = create_app(
+            worker=AnalysisWorker(
+                engine=VisionEngine(
+                    ProviderRouter(MockProvider(text="x")), default_model="m"
+                ),
+                jobs=SqliteJobStore(":memory:"),
+                events=SqliteEventRepository(":memory:"),
+            ),
+            jobs=SqliteJobStore(":memory:"),
+            events=SqliteEventRepository(":memory:"),
+            api_token=TOKEN,
+        )
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        )
+        try:
+            r = await client.get(
+                "/api/v1/media", params={"uri": "asset://uploads/x"}, headers=_auth()
+            )
+            assert r.status_code == 503
+        finally:
+            await client.aclose()

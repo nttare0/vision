@@ -12,6 +12,7 @@ running. All routes live under `/api/v1`.
 | `GET` | `/api/v1/analysis-jobs` | bearer | List jobs (filter: `status`, cursor pagination) |
 | `GET` | `/api/v1/analysis-jobs/{job_id}` | bearer | Job state; on success `event_id` points at the result event |
 | `POST` | `/api/v1/media` | bearer | Upload image bytes → `201` + deduplicated `asset://` reference |
+| `GET` | `/api/v1/media?uri=…` | bearer | Fetch a stored asset (original upload or derived, e.g. annotated frame) |
 | `POST` | `/api/v1/events` | bearer | Ingest an event → `202`; **idempotent on `event_id`** |
 | `GET` | `/api/v1/events` | bearer | List events (filter: `source_id`, `domain`, time window, cursor pagination) |
 | `GET` | `/api/v1/events/{event_id}` | bearer | One event |
@@ -69,6 +70,11 @@ curl -X POST http://localhost:8000/api/v1/media \
 - Store quota: `VISION_MEDIA_MAX_TOTAL_BYTES` (default 512 MiB) → `507`.
 - Identical bytes deduplicate to the same `asset_ref` (content-addressed
   by SHA-256) and never re-count against quota.
+
+Stored assets are fetched with `GET /api/v1/media?uri=asset://…`
+(bearer auth): detect jobs return the original frame **and** an
+annotated copy (`asset://annotated/…png` with boxes and labels drawn)
+in the event's `asset_refs`.
 
 ## Errors
 
