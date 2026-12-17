@@ -18,6 +18,14 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   stays lean. The configured model is opened and shape-checked at
   startup, `/api/v1/health` reports the detector status, and CI builds
   the vision-detect wheel/sdist.
+- Home Assistant packaging: HACS installs now ship Vision Core inside
+  the integration (`vendor/`, synced from `packages/` by
+  `scripts/sync_vendor.py`), so a clean install runs core-first with a
+  documented fallback to legacy-only mode; the manifest declares the
+  dependencies HA does not ship (pydantic, numpy — pillow comes with
+  Home Assistant itself) while ONNX runtimes stay out, and CI installs
+  the exact artifact into a clean Home Assistant environment to prove
+  it.
 
 ### Fixed
 
