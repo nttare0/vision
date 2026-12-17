@@ -31,6 +31,8 @@ from .const import (
     CONF_AZURE_DEPLOYMENT,
     CONF_CUSTOM_OPENAI_ENDPOINT,
     CONF_RETENTION_TIME,
+    CONF_PLATE_HISTORY_ENABLED,
+    CONF_PLATE_RETENTION_DAYS,
     CONF_MEMORY_PATHS,
     CONF_MEMORY_IMAGES_ENCODED,
     CONF_MEMORY_STRINGS,
@@ -116,6 +118,8 @@ async def async_setup_entry(hass, entry):
         CONF_AWS_REGION_NAME: entry.data.get(CONF_AWS_REGION_NAME),
         # Settings
         CONF_RETENTION_TIME: entry.data.get(CONF_RETENTION_TIME),
+        CONF_PLATE_HISTORY_ENABLED: entry.data.get(CONF_PLATE_HISTORY_ENABLED),
+        CONF_PLATE_RETENTION_DAYS: entry.data.get(CONF_PLATE_RETENTION_DAYS),
         CONF_MEMORY_PATHS: entry.data.get(CONF_MEMORY_PATHS),
         CONF_MEMORY_IMAGES_ENCODED: entry.data.get(CONF_MEMORY_IMAGES_ENCODED),
         CONF_MEMORY_STRINGS: entry.data.get(CONF_MEMORY_STRINGS),
@@ -152,6 +156,10 @@ async def async_setup_entry(hass, entry):
         await hass.config_entries.async_forward_entry_setups(entry, ["calendar"])
         timeline = Timeline(hass, entry)
         await timeline._cleanup()
+        # Plate retention: purge expired rows now, then daily.
+        from .plates import async_setup_plate_cleanup  # avoids load-order cycle
+
+        await async_setup_plate_cleanup(hass)
 
     # Sanitize provider config (remove api_key and value)
     sanitized_provider_config = {
@@ -998,6 +1006,24 @@ def setup(hass, config):
             limit=data_call.data.get("limit", 50),
         )
 
+    async def plate_delete(data_call):
+        """Handle the service call to delete one remembered plate."""
+        from .plates import async_plate_delete  # local import: avoids a load-order cycle
+
+        return await async_plate_delete(hass, plate=data_call.data.get("plate"))
+
+    async def plate_clear(data_call):
+        """Handle the service call to wipe all remembered plates."""
+        from .plates import async_plate_clear  # local import: avoids a load-order cycle
+
+        return await async_plate_clear(hass)
+
+    async def plate_export(data_call):
+        """Handle the service call to export all remembered plates."""
+        from .plates import async_plate_export  # local import: avoids a load-order cycle
+
+        return await async_plate_export(hass)
+
     # Every service call feeds the usage sensors (successes and failures).
     from .usage import get_usage
 
@@ -1063,6 +1089,24 @@ def setup(hass, config):
         DOMAIN,
         "get_plate_history",
         _tracked(get_plate_history, "get_plate_history"),
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.register(
+        DOMAIN,
+        "plate_delete",
+        _tracked(plate_delete, "plate_delete"),
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.register(
+        DOMAIN,
+        "plate_clear",
+        _tracked(plate_clear, "plate_clear"),
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.register(
+        DOMAIN,
+        "plate_export",
+        _tracked(plate_export, "plate_export"),
         supports_response=SupportsResponse.ONLY,
     )
     hass.http.register_view(TimelineEventsView)

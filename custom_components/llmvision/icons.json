@@ -8,7 +8,10 @@
         "get_events": "mdi:timeline-text-outline",
         "announce": "mdi:bullhorn",
         "plate_analyzer": "mdi:car-search",
-        "get_plate_history": "mdi:history"
+        "get_plate_history": "mdi:history",
+        "plate_delete": "mdi:delete-outline",
+        "plate_clear": "mdi:delete-sweep-outline",
+        "plate_export": "mdi:file-export-outline"
     },
     "config": {
         "step": {
