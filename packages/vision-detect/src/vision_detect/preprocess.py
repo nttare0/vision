@@ -62,10 +62,12 @@ def unletterbox_cxcywh(
     """
     size = meta.input_size
     # input pixels → undo pad → undo scale → original pixels
-    x_px = (cx * size - meta.pad_x) / meta.scale
-    y_px = (cy * size - meta.pad_y) / meta.scale
     w_px = (w * size) / meta.scale
     h_px = (h * size) / meta.scale
+    # cx/cy are CENTERS: convert to the top-left corner the
+    # BoundingBox contract uses (annotate draws x2 = x + width).
+    x_px = (cx * size - meta.pad_x) / meta.scale - w_px / 2.0
+    y_px = (cy * size - meta.pad_y) / meta.scale - h_px / 2.0
     # normalize against the original frame
     x = x_px / meta.orig_width
     y = y_px / meta.orig_height

@@ -18,23 +18,42 @@ from PIL import Image
 from .detector import OnnxDetector
 
 
+def _peak_rss_mb() -> float | None:
+    """Process peak resident set size in MiB (None where unsupported)."""
+    try:
+        import resource
+    except ImportError:  # pragma: no cover - non-POSIX
+        return None
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # Linux reports KiB, macOS reports bytes.
+    import sys
+
+    return rss / 1024.0 if sys.platform != "darwin" else rss / (1024.0 * 1024.0)
+
+
 def run_benchmark(
     detector: OnnxDetector,
     image: Image.Image,
     *,
     iterations: int = 50,
     warmup: int = 5,
-) -> dict[str, float]:
-    """Time ``iterations`` detections after ``warmup`` runs → latency stats (ms)."""
+) -> dict[str, float | None]:
+    """Time ``iterations`` detections after ``warmup`` runs → latency stats.
+
+    Wall-clock latency (ms) plus CPU time per detection and the process
+    peak RSS — the end-to-end resource picture roadmap step 5 asks for.
+    """
     if iterations < 1:
         raise ValueError("iterations must be >= 1")
     for _ in range(warmup):
         detector.detect(image, frame_id="warmup")
     samples: list[float] = []
+    cpu_start = time.process_time()
     for i in range(iterations):
         started = time.perf_counter()
         detector.detect(image, frame_id=f"bench-{i}")
         samples.append((time.perf_counter() - started) * 1000.0)
+    cpu_total_ms = (time.process_time() - cpu_start) * 1000.0
     samples.sort()
     return {
         "iterations": float(iterations),
@@ -44,6 +63,8 @@ def run_benchmark(
         "min_ms": samples[0],
         "max_ms": samples[-1],
         "fps": 1000.0 / statistics.fmean(samples),
+        "cpu_ms": cpu_total_ms / iterations,
+        "peak_rss_mb": _peak_rss_mb(),
     }
 
 
@@ -93,6 +114,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"p95:          {stats['p95_ms']:.2f} ms")
     print(f"min/max:      {stats['min_ms']:.2f} / {stats['max_ms']:.2f} ms")
     print(f"throughput:   {stats['fps']:.1f} fps")
+    print(f"cpu/detect:   {stats['cpu_ms']:.2f} ms")
+    if stats.get("peak_rss_mb") is not None:
+        print(f"peak RSS:     {stats['peak_rss_mb']:.1f} MiB")
     return 0
 
 

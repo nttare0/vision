@@ -9,6 +9,14 @@ cloud provider — inference runs locally via ONNX Runtime.
 from .annotate import annotate
 from .benchmark import run_benchmark
 from .detector import OnnxDetector
+from .metrics import (
+    ClassMetrics,
+    DetectionReport,
+    TrackingReport,
+    evaluate_detection,
+    evaluate_tracking,
+    iou_xywh,
+)
 from .pipeline import DetectionPipeline
 from .preprocess import LetterboxMeta, letterbox, unletterbox_cxcywh
 from .tracker import ByteTracker
@@ -17,10 +25,16 @@ __version__ = "0.1.0"
 
 __all__ = [
     "ByteTracker",
+    "ClassMetrics",
     "DetectionPipeline",
+    "DetectionReport",
     "LetterboxMeta",
     "OnnxDetector",
+    "TrackingReport",
     "annotate",
+    "evaluate_detection",
+    "evaluate_tracking",
+    "iou_xywh",
     "letterbox",
     "run_benchmark",
     "unletterbox_cxcywh",
