@@ -84,7 +84,10 @@ jobs:
         run: |
           python -m venv /tmp/hacs-venv
           /tmp/hacs-venv/bin/pip install --upgrade pip
-          /tmp/hacs-venv/bin/pip install "homeassistant==2025.11.2"
+          # pycares<5: HA 2025.11.2 pins aiodns==3.5.0, which allows
+          # pycares>=4.9.0 unbounded — pycares 5.x removed the API
+          # aiodns 3.5.0 imports, breaking every fresh install today.
+          /tmp/hacs-venv/bin/pip install "homeassistant==2025.11.2" "pycares>=4.9.0,<5"
           /tmp/hacs-venv/bin/python -c "
           import json, pathlib
           reqs = json.loads(pathlib.Path('custom_components/llmvision/manifest.json').read_text())['requirements']
