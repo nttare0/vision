@@ -144,32 +144,54 @@ pytest tests/ -l
 
 ## Coverage Reports
 
-### Generate Coverage Report
+CI measures **every platform package plus the Home Assistant
+component** and fails when any package drops below its published
+threshold (`scripts/check_coverage.py`).
+
+### Published per-package thresholds
+
+| package | minimum | measured (2026-12-17) |
+|---|---:|---:|
+| ha-component (`custom_components/llmvision`) | 82.0 % | 85.1 % |
+| vision-core | 93.0 % | 95.9 % |
+| vision-api | 91.0 % | 93.7 % |
+| vision-detect | 95.0 % | 97.3 % |
+| vision-contracts | 92.0 % | 94.6 % |
+| vision-industrial | 93.0 % | 95.1 % |
+| vision-retail | 89.0 % | 91.6 % |
+| vision-traffic | 95.0 % | 97.1 % |
+| vision-edge | 96.0 % | 98.5 % |
+
+Lowering a threshold is a reviewed decision (update this table and
+`scripts/check_coverage.py` in the same PR) — never a way to make CI
+green.
+
+### Generate Coverage Report (same shape as CI)
 
 ```bash
-# Run tests with coverage
-pytest tests/ --ignore=tests/test_api.py --cov=custom_components/llmvision --cov-report=term
+# Run tests with coverage over all measured packages
+pytest tests/ -m "not integration" \
+  --cov=custom_components/llmvision \
+  --cov=packages/vision-core/src/vision_core \
+  --cov=packages/vision-api/src/vision_api \
+  --cov=packages/vision-detect/src/vision_detect \
+  --cov=packages/vision-contracts/src/vision_contracts \
+  --cov=packages/vision-industrial/src/vision_industrial \
+  --cov=packages/vision-retail/src/vision_retail \
+  --cov=packages/vision-traffic/src/vision_traffic \
+  --cov=packages/vision-edge/src/vision_edge \
+  --cov-report=term --cov-report=json
 
-# Generate HTML coverage report
+# Enforce the published thresholds (exit 1 on breach)
+python scripts/check_coverage.py coverage.json
+
+# HTML report for local inspection of the HA component
 pytest tests/ --ignore=tests/test_api.py --cov=custom_components/llmvision --cov-report=html
 
 # View HTML report (opens in browser)
 open htmlcov/index.html  # macOS
 xdg-open htmlcov/index.html  # Linux
 start htmlcov/index.html  # Windows
-```
-
-### Coverage Report Options
-
-```bash
-# Show missing lines in terminal
-pytest tests/ --cov=custom_components/llmvision --cov-report=term-missing
-
-# Generate multiple report formats
-pytest tests/ --cov=custom_components/llmvision --cov-report=term --cov-report=html --cov-report=xml
-
-# Set minimum coverage threshold (fails if below)
-pytest tests/ --cov=custom_components/llmvision --cov-fail-under=50
 ```
 
 ## Debugging Tests
@@ -404,7 +426,9 @@ The project includes a GitHub Actions workflow (`.github/workflows/tests.yaml`) 
 
 1. **Matrix Testing**: Tests run on Python
 2. **Unit Tests**: Runs all unit tests (excludes integration tests)
-3. **Coverage Report**: Generates coverage report and uploads to Codecov
+3. **Coverage**: Measures every platform package plus the HA component
+   and fails the build when a published per-package threshold is
+   breached (table above; the run summary gets the full table)
 4. **Test Summary**: Provides a summary of test results
 
 ### Viewing Test Results
@@ -412,7 +436,7 @@ The project includes a GitHub Actions workflow (`.github/workflows/tests.yaml`) 
 - Check the "Actions" tab in your GitHub repository
 - Each commit/PR will show test status with a ✅ or ❌
 - Click on a workflow run to see detailed test output
-- Coverage reports are available on Codecov (if configured)
+- The coverage step summary lists per-package coverage vs threshold
 
 ### Local Testing Before Push
 
@@ -422,7 +446,8 @@ Always run tests locally before pushing:
 # Quick test
 pytest tests/ -m "not integration" -q
 
-# Full test with coverage (like CI)
+# Full test with coverage (like CI — see Coverage Reports above for
+# the full --cov list and the threshold checker)
 pytest tests/ -m "not integration" --cov=custom_components/llmvision --cov-report=term
 ```
 

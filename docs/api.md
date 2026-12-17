@@ -50,8 +50,9 @@ running. All routes live under `/api/v1`.
   default 120/60s; `0` disables).
 - Over the limit → `429 {"detail": "rate limit exceeded"}` with a
   `Retry-After` header.
-- Health probes are exempt. In-memory, single-process; the Redis-backed
-  variant ships with the platform queue.
+- Health probes are exempt. The limiter is **in-memory and
+  single-process**; there is no Redis-backed variant in this codebase
+  (a shared limiter is a platform-scale option for later).
 
 ## Submitting a job
 

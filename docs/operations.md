@@ -108,5 +108,5 @@ store.backup_to("backups/events-2026-12-14.db")
 
 - Never commit `.env`; the compose file fails fast without `VISION_API_TOKEN`
 - Health output contains no credentials, config or media
-- Rate limiting is per client IP and in-memory (single process); the
-  Redis-backed variant ships with the platform queue
+- Rate limiting is per client IP and in-memory (single process); no
+  Redis-backed limiter ships — that remains a platform-scale option

@@ -60,12 +60,30 @@ jobs:
           set -o pipefail
           pytest tests/ -m "not integration" \
             --cov=custom_components/llmvision \
+            --cov=packages/vision-core/src/vision_core \
+            --cov=packages/vision-api/src/vision_api \
+            --cov=packages/vision-detect/src/vision_detect \
+            --cov=packages/vision-contracts/src/vision_contracts \
+            --cov=packages/vision-industrial/src/vision_industrial \
+            --cov=packages/vision-retail/src/vision_retail \
+            --cov=packages/vision-traffic/src/vision_traffic \
+            --cov=packages/vision-edge/src/vision_edge \
             --cov-report=xml \
+            --cov-report=json \
             --cov-report=term 2>&1 | tee /tmp/coverage-output.txt || {
             grep -E "^(FAILED|ERROR) " /tmp/coverage-output.txt | sed 's/^/::error::/' || true
             tail -n 60 /tmp/coverage-output.txt >> "$GITHUB_STEP_SUMMARY"
             exit 1
           }
+
+      - name: Enforce per-package coverage thresholds
+        run: |
+          out=$(python scripts/check_coverage.py coverage.json 2>&1) || {
+            printf '%s\n' "$out" | tail -c 4000 | tr '\n' '|' | sed 's/^/::error::/'
+            printf '%s\n' "$out" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          printf '%s\n' "$out"
 
       # - name: Upload coverage to Codecov
       #   uses: codecov/codecov-action@v4
