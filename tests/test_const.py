@@ -1,5 +1,4 @@
 """Unit tests for const.py module."""
-import pytest
 from custom_components.llmvision.const import (
     DOMAIN,
     CONF_PROVIDER,

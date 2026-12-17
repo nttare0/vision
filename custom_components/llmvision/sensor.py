@@ -11,7 +11,6 @@ from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import DOMAIN
 from .usage import UsageTracker, get_usage
 
 _LABELS: dict[str, tuple[str, SensorStateClass]] = {
@@ -81,7 +80,6 @@ class UsageSensor(SensorEntity, RestoreEntity):
             # Only trust a daily counter restored from TODAY; anything
             # older was already rolled over.
             saved_date = last.attributes.get("date")
-            from datetime import date as _date
 
             from homeassistant.util import dt as dt_util
 

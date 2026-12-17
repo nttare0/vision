@@ -178,7 +178,7 @@ def evaluate_detection(
         for thr in iou_thresholds:
             records = sorted(per_thr_records[thr], key=lambda r: -r[0])
             total_gt = sum(
-                1 for _p, gts in results for _b, l in gts if l == label
+                1 for _p, gts in results for _b, lbl in gts if lbl == label
             )
             tp = 0
             fp = 0
@@ -283,8 +283,8 @@ def evaluate_tracking(
     last_match: dict[str, str] = {}  # gt_id → pred_id from the previous frame
     for gt_frame, pred_frame in zip(gt_frames, pred_frames):
         pairs, un_pred, un_gt = match_boxes(
-            [(b, l, 1.0) for b, l, _t in pred_frame],
-            [(b, l) for b, l, _t in gt_frame],
+            [(b, lbl, 1.0) for b, lbl, _t in pred_frame],
+            [(b, lbl) for b, lbl, _t in gt_frame],
             iou_threshold,
         )
         report.tp += len(pairs)

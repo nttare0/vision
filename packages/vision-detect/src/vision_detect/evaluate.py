@@ -137,7 +137,7 @@ def evaluate(
         )
     dataset = load_dataset(dataset_path)
     label_names = labels if labels is not None else list(COCO_LABELS)
-    unknown = [l for l in dataset["_labels"] if l and l not in label_names]
+    unknown = [lbl for lbl in dataset["_labels"] if lbl and lbl not in label_names]
     if unknown:
         raise ValueError(
             f"dataset labels not in model class map: {unknown} "

@@ -57,7 +57,7 @@ class MediaProcessor:
             _LOGGER.info(f"[save_clip] clip: {clip_path}, image: {image_path}")
             if image_data:
                 with open(image_path, "wb") as f:
-                    if type(image_data) == bytes:
+                    if isinstance(image_data, bytes):
                         f.write(image_data)
                     else:
                         f.write(base64.b64decode(image_data))
@@ -618,7 +618,6 @@ class MediaProcessor:
         expose_images=False,
     ):
         try:
-            current_event_id = str(uuid.uuid4())
             video_path = video_path.strip()
 
             # Resolve media source (media-source://...)
