@@ -30,7 +30,7 @@ def letterbox(image: Image.Image, input_size: int) -> tuple[np.ndarray, Letterbo
     scale = min(input_size / orig_w, input_size / orig_h)
     new_w = max(1, round(orig_w * scale))
     new_h = max(1, round(orig_h * scale))
-    resized = image.resize((new_w, new_h), Image.BILINEAR)
+    resized = image.resize((new_w, new_h), Image.Resampling.BILINEAR)
     arr = np.asarray(resized, dtype=np.float32)
     if arr.ndim == 2:
         arr = np.stack([arr] * 3, axis=-1)

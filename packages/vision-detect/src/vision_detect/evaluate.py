@@ -166,7 +166,18 @@ def evaluate(
             ((d.bbox.x, d.bbox.y, d.bbox.width, d.bbox.height), d.label, d.confidence)
             for d in detector.detect(image, frame_id=str(entry["id"]))
         ]
-        gts = [(tuple(float(v) for v in b["xywh"]), b["label"]) for b in entry["boxes"]]
+        gts = [
+            (
+                (
+                    float(b["xywh"][0]),
+                    float(b["xywh"][1]),
+                    float(b["xywh"][2]),
+                    float(b["xywh"][3]),
+                ),
+                b["label"],
+            )
+            for b in entry["boxes"]
+        ]
         results.append((preds, gts))
     detection = evaluate_detection(results)
 
@@ -197,7 +208,16 @@ def evaluate(
             )
             gt_frames.append(
                 [
-                    (tuple(float(v) for v in b["xywh"]), b["label"], b.get("track", f"gt-{i}"))
+                    (
+                        (
+                            float(b["xywh"][0]),
+                            float(b["xywh"][1]),
+                            float(b["xywh"][2]),
+                            float(b["xywh"][3]),
+                        ),
+                        b["label"],
+                        str(b.get("track", f"gt-{i}")),
+                    )
                     for i, b in enumerate(frame.get("boxes", []))
                 ]
             )

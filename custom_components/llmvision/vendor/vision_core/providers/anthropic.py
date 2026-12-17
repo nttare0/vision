@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Awaitable, Callable
 
 from . import _http
 from .capabilities import ProviderCapabilities, ensure_supported
@@ -41,12 +42,14 @@ class AnthropicAdapter:
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.default_max_tokens = default_max_tokens
+        post: Callable[[str, dict, dict, float], Awaitable[_http.TransportResult]]
         if transport is None:
-            self._transport_post = _http.HttpxTransport().post
+            post = _http.HttpxTransport().post
         elif hasattr(transport, "post"):
-            self._transport_post = transport.post
+            post = transport.post
         else:
-            self._transport_post = transport
+            post = transport
+        self._transport_post = post
         self.capabilities = capabilities or ProviderCapabilities(
             image_input=True,
             multi_image=True,

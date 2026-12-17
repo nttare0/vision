@@ -161,7 +161,11 @@ class OnnxDetector:
     def detect(self, image: Image.Image, *, frame_id: str) -> list[Detection]:
         """Run detection on one frame → contract detections (frame space)."""
         session = self._ensure_session()
-        assert self._input_name is not None and self._output_size_ok()
+        assert (
+            self._input_name is not None
+            and self._input_size is not None
+            and self._output_size_ok()
+        )
         tensor, meta = letterbox(image.convert("RGB"), self._input_size)
         if self.layout == "yolo":
             (prediction,) = session.run(None, {self._input_name: tensor})

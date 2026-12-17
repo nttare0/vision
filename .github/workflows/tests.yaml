@@ -41,6 +41,15 @@ jobs:
           }
           printf '%s\n' "$out"
 
+      - name: Type check (mypy)
+        run: |
+          out=$(mypy 2>&1) || {
+            printf '%s\n' "$out" | sed 's/^/::error::/' | head -60
+            printf '%s\n' "$out" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          printf '%s\n' "$out"
+
       - name: Run unit tests
         run: |
           set -o pipefail

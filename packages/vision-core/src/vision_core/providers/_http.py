@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Protocol
+from typing import Any, Awaitable, Callable, Protocol
 
 from .errors import (
     AuthenticationError,
@@ -98,7 +98,11 @@ def map_status(
         return None
     snippet = _body_snippet(body)
     message = f"HTTP {status}" + (f": {snippet}" if snippet else "")
-    kwargs = {"provider": provider, "status_code": status, "secrets": secrets}
+    kwargs: dict[str, Any] = {
+        "provider": provider,
+        "status_code": status,
+        "secrets": secrets,
+    }
     if status in (401, 403):
         return AuthenticationError(message, **kwargs)
     if status == 429:

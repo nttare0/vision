@@ -332,7 +332,9 @@ def _decode_image_format(data: bytes) -> str:
     return image_format
 
 
-def _probe_video_upload(data: bytes, suffix: str, max_duration: float) -> None:
+def _probe_video_upload(
+    data: bytes, suffix: str | None, max_duration: float
+) -> None:
     """Validate an uploaded clip in a private temp file (roadmap step 4).
 
     The bytes go to a 0600 ``mkstemp`` file, ffprobe confirms a readable
@@ -648,7 +650,7 @@ def create_app(
         if image_error is None:
             # Image asset: extension comes from the DECODED format.
             ext = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "BMP": "bmp", "GIF": "gif"}.get(
-                image_format, (image_format or "").lower()
+                image_format or "", (image_format or "").lower()
             )
             content_type = f"image/{(image_format or '').lower()}"
             format_label = image_format
@@ -707,7 +709,10 @@ def create_app(
                     actor_id=identity.name,
                     action="media.upload",
                     resource=asset_ref,
-                    detail={"bytes": str(len(data)), "format": format_label},
+                    detail={
+                        "bytes": str(len(data)),
+                        "format": format_label or "unknown",
+                    },
                 )
             )
         return MediaUploaded(
