@@ -1,0 +1,133 @@
+{
+  "model": {
+    "path": "models/yolov8n.onnx",
+    "sha256": "505648ada344cd9f3f31e51d49c489c070819bc96cc758258a8fd51488e00579",
+    "layout": "yolo",
+    "conf_threshold": 0.35,
+    "verify": {
+      "model": "models/yolov8n.onnx",
+      "layout": "yolo",
+      "input_size": 640,
+      "input_shape": [
+        1,
+        3,
+        640,
+        640
+      ],
+      "outputs": [
+        "output0"
+      ]
+    }
+  },
+  "dataset": {
+    "path": "datasets/labelled-v1/annotations.json",
+    "name": "labelled-v1",
+    "tree_sha256": "8ab56a351630e8ef04c5eb164535ac856df4d56da86ac058c1ade8cc6ef046e2",
+    "images": 5,
+    "sequences": 2,
+    "labels": [
+      "cat",
+      "cup",
+      "horse",
+      "person"
+    ]
+  },
+  "environment": {
+    "python": "3.11.2",
+    "platform": "Linux-6.1.158+-x86_64-with-glibc2.36",
+    "processor": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+    "cpu_count": 2,
+    "onnxruntime": "1.32.0"
+  },
+  "latency": {
+    "iterations": 30.0,
+    "mean_ms": 76.745,
+    "p50_ms": 71.463,
+    "p95_ms": 97.704,
+    "min_ms": 70.417,
+    "max_ms": 102.293,
+    "fps": 13.03,
+    "cpu_ms": 76.728,
+    "peak_rss_mb": 211.801
+  },
+  "end_to_end_seconds": 3.71,
+  "accuracy": {
+    "map50": 0.75,
+    "map": 0.60625,
+    "precision": 1.0,
+    "recall": 0.8,
+    "images": 5,
+    "per_class": {
+      "cat": {
+        "ap50": 1.0,
+        "ap": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "support": 1
+      },
+      "cup": {
+        "ap50": 1.0,
+        "ap": 0.6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "support": 1
+      },
+      "horse": {
+        "ap50": 0.0,
+        "ap": 0.0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 1,
+        "support": 1
+      },
+      "person": {
+        "ap50": 1.0,
+        "ap": 0.825,
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "support": 2
+      }
+    }
+  },
+  "tracking": [
+    {
+      "id": "horse-motion",
+      "idf1": 0.0,
+      "mota": 0.0,
+      "id_switches": 0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 3,
+      "idtp": 0.0,
+      "idfp": 0.0,
+      "idfn": 3.0,
+      "frames": 3,
+      "gt_tracks": 1
+    },
+    {
+      "id": "astronaut-occlusion",
+      "idf1": 0.444444,
+      "mota": -0.666667,
+      "id_switches": 0,
+      "tp": 2,
+      "fp": 4,
+      "fn": 1,
+      "idtp": 2.0,
+      "idfp": 4.0,
+      "idfn": 1.0,
+      "frames": 3,
+      "gt_tracks": 1
+    }
+  ]
+}
