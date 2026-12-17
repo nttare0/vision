@@ -33,3 +33,7 @@ dist/
 
 # Editable-install metadata
 *.egg-info/
+
+# Regenerable labelled-set material (see scripts/build_labelled_set.py)
+datasets/**/images/
+datasets/**/sequences/
