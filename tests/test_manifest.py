@@ -34,9 +34,6 @@ DEPENDENCIES_API_CHECK = {
 # Dependencies that should use flexible versioning (>=) not strict (==)
 FLEXIBLE_VERSION_DEPENDENCIES = {"aiofile", "aiosqlite", "boto3"}
 
-# PyPI distribution name → import module name, when they differ
-IMPORT_NAME_ALIASES = {"pillow": "PIL"}
-
 
 @pytest.fixture
 def manifest_data():
@@ -182,7 +179,7 @@ class TestDependencyImports:
         """
         for pkg_name in requirements_list:
             try:
-                import_module(IMPORT_NAME_ALIASES.get(pkg_name, pkg_name))
+                import_module(pkg_name)
             except ImportError as e:
                 pytest.fail(
                     f"Failed to import requirement '{pkg_name}': {e}. "

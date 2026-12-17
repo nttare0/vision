@@ -92,7 +92,7 @@ jobs:
           "
           /tmp/hacs-venv/bin/pip install -r /tmp/reqs.txt
           cd /tmp/hacs
-          /tmp/hacs-venv/bin/python -c "
+          out=$(/tmp/hacs-venv/bin/python -c "
           import asyncio, sys
           from types import SimpleNamespace
 
@@ -123,4 +123,8 @@ jobs:
 
           asyncio.run(main())
           print('clean HACS install: vendored core-first path OK')
-          "
+          " 2>&1) || {
+            echo "::error::clean-room check failed: $(printf '%s' "$out" | tail -c 1200 | tr '\n' '|')"
+            exit 1
+          }
+          printf '%s\n' "$out"

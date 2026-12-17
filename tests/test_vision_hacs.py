@@ -151,13 +151,18 @@ class TestManifestCorePackaging:
         return " ".join(manifest["requirements"])
 
     def test_manifest_declares_core_dependencies(self):
-        """pydantic + pillow are imported at core import time; HA ships neither."""
+        """pydantic + numpy are imported at import time; HA ships neither.
+
+        Pillow is deliberately absent: Home Assistant core ships it and
+        hassfest rejects integrations that restate it.
+        """
         reqs = self._requirements()
         assert "pydantic" in reqs
-        assert "pillow" in reqs.lower()
+        assert "numpy" in reqs
+        assert "pillow" not in reqs.lower()
 
     def test_manifest_keeps_heavy_runtime_out(self):
         """ONNX/GPU runtimes stay out of the default HACS install."""
         reqs = self._requirements()
-        for heavy in ("onnxruntime", "scipy", "numpy", "torch", "vision-detect"):
+        for heavy in ("onnxruntime", "scipy", "torch", "vision-detect"):
             assert heavy not in reqs, f"{heavy} must not be a manifest requirement"
