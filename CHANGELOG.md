@@ -35,9 +35,25 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   new `python -m vision_api rtsp` role that prints timestamped,
   tracked detections as JSON lines; Docker images now include FFmpeg,
   and `VISION_MEDIA_MAX_DURATION_SECONDS` caps upload duration.
+- Detection quality tooling: `vision_detect.metrics` (per-class
+  AP50/mAP50–95, precision/recall, MOTA, IDF1, ID switches) and the
+  `python -m vision_detect.evaluate` CLI produce repeatable benchmark
+  reports pinning model sha256, dataset tree hash, hardware/software
+  environment, accuracy, tracking, latency, CPU time, peak RSS and
+  end-to-end seconds (optional `--min-map50` gate). A hand-labelled
+  5-image validation set with two synthetic tracking sequences
+  (`datasets/labelled-v1`, regenerable via
+  `scripts/build_labelled_set.py`) and `docs/models/` model cards
+  document acquisition-by-checksum without bundling weights.
 
 ### Fixed
 
+- Detection: `unletterbox_cxcywh` treated model-space box *centers*
+  as top-left corners, shifting every real-model box by half its size;
+  boxes now convert center→corner per the `BoundingBox` contract.
+- Detection metrics: operating-point TP/FP/FN counts were overwritten
+  per image instead of accumulated, zeroing precision/recall for any
+  class not present in the last image.
 - Test suite: one test drives the worker CLI with `asyncio.run()`,
   which cleared the session's current event loop and made the Home
   Assistant test plugin fail every later test with "There is no current
