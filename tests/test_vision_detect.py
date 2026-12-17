@@ -434,3 +434,63 @@ class TestBenchmarkCli:
             run_benchmark(
                 _yolo_detector(), Image.new("RGB", (32, 32)), iterations=0, warmup=0
             )
+
+
+class TestYoloPixelSpaceBoxes:
+    """Real YOLO exports emit input-space pixels; the fixture emits 0..1.
+
+    The pipeline must accept both (roadmap step 5 found this: a real
+    yolov8n produced degenerate boxes at (1, 1, 0, 0) before the fix).
+    """
+
+    def test_pixel_boxes_normalized_with_input_size(self):
+        pred = np.zeros((1, 6, 2), dtype=np.float32)
+        pred[0, 0:4, 0] = [320.0, 320.0, 128.0, 192.0]  # pixels @640
+        pred[0, 4:6, 0] = [0.9, 0.05]
+        pred[0, 0:4, 1] = [64.0, 480.0, 96.0, 64.0]
+        pred[0, 4:6, 1] = [0.1, 0.7]
+        out = decode_yolo(
+            pred, conf_threshold=0.35, iou_threshold=0.45, input_size=640
+        )
+        assert len(out) == 2
+        first = next(r for r in out if r.label_index == 0)
+        assert first.cx == pytest.approx(0.5)
+        assert first.cy == pytest.approx(0.5)
+        assert first.width == pytest.approx(0.2)
+        assert first.height == pytest.approx(0.3)
+
+    def test_pixel_boxes_without_input_size_raise(self):
+        pred = np.zeros((1, 5, 1), dtype=np.float32)
+        pred[0, 0:4, 0] = [100.0, 100.0, 50.0, 50.0]
+        pred[0, 4, 0] = 0.9
+        with pytest.raises(ValueError, match="input_size"):
+            decode_yolo(pred, conf_threshold=0.35, iou_threshold=0.45)
+
+    def test_normalized_boxes_stay_normalized_without_input_size(self):
+        pred = np.zeros((1, 5, 1), dtype=np.float32)
+        pred[0, 0:4, 0] = [0.5, 0.5, 0.2, 0.2]
+        pred[0, 4, 0] = 0.9
+        out = decode_yolo(pred, conf_threshold=0.35, iou_threshold=0.45)
+        assert out[0].cx == pytest.approx(0.5)
+
+    def test_real_yolov8n_detects_with_sane_boxes(self):
+        model = Path(__file__).resolve().parents[1] / "models" / "yolov8n.onnx"
+        if not model.exists():
+            pytest.skip("real yolov8n.onnx not acquired (see docs/models/)")
+        try:
+            import onnxruntime  # noqa: F401
+        except ImportError:
+            pytest.skip("onnxruntime not installed")
+        from vision_detect.labels import COCO_LABELS
+
+        detector = OnnxDetector(model, layout="yolo", labels=COCO_LABELS)
+        import skimage.data as data
+
+        image = Image.fromarray(data.astronaut())
+        dets = detector.detect(image, frame_id="astro")
+        people = [d for d in dets if d.label == "person" and d.confidence >= 0.5]
+        assert people, "yolov8n must find the astronaut at conf>=0.5"
+        for d in people:
+            assert 0.0 <= d.bbox.x < 1.0
+            assert d.bbox.width > 0.05  # not degenerate
+            assert d.bbox.height > 0.05

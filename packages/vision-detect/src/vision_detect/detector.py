@@ -172,6 +172,7 @@ class OnnxDetector:
                 conf_threshold=self.conf_threshold,
                 iou_threshold=self.iou_threshold,
                 class_names=self.labels,
+                input_size=self._input_size,
             )
         else:
             scores_n, labels_n, boxes_n = self._pick_detr_outputs(session)
