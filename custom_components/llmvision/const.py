@@ -35,6 +35,15 @@ CONF_CUSTOM_OPENAI_ENDPOINT = "custom_openai_endpoint"
 # Timeline
 CONF_RETENTION_TIME = "retention_time"
 
+# Plate history privacy (opt-in storage + retention window)
+CONF_PLATE_HISTORY_ENABLED = "plate_history_enabled"
+CONF_PLATE_RETENTION_DAYS = "plate_retention_days"
+# Off by default: storing plates is a privacy-sensitive opt-in.
+DEFAULT_PLATE_HISTORY_ENABLED = False
+# 30 days balances "remember recent visitors" with minimal retention;
+# 0 disables automatic purging (keep indefinitely, explicit choice).
+DEFAULT_PLATE_RETENTION_DAYS = 30
+
 # Settings
 CONF_TIMELINE_LANGUAGE = "timeline_language"
 CONF_FALLBACK_PROVIDER = "fallback_provider"

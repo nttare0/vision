@@ -119,10 +119,10 @@ class TestServiceWrapping:
         assert tracker.total_calls == 1
         assert tracker.total_errors == 1
 
-    def test_setup_still_registers_nine_services(self):
+    def test_setup_still_registers_twelve_services(self):
         hass = _make_hass()
         setup(hass, {})
-        assert hass.services.register.call_count == 9
+        assert hass.services.register.call_count == 12
 
 
 class TestUsageSensors:

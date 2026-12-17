@@ -190,8 +190,12 @@ class TestEntryLifecycle:
         timeline_instance = Mock()
         timeline_instance._cleanup = AsyncMock()
 
-        with patch(
-            "custom_components.llmvision.Timeline", return_value=timeline_instance
+        with (
+            patch(
+                "custom_components.llmvision.Timeline", return_value=timeline_instance
+            ),
+            # plate retention schedules a daily interval on real HA only
+            patch("custom_components.llmvision.plates.async_track_time_interval"),
         ):
             ok = await async_setup_entry(hass, entry)
 
@@ -718,7 +722,7 @@ class TestSetupServices:
         ok = setup(hass, {})
 
         assert ok is True
-        assert hass.services.register.call_count == 9
+        assert hass.services.register.call_count == 12
         hass.http.register_view.assert_any_call(init_module.TimelineEventsView)
         hass.http.register_view.assert_any_call(init_module.TimelineEventView)
         hass.http.register_view.assert_any_call(init_module.TimelineEventCreateView)

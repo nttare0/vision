@@ -547,6 +547,8 @@ class TestEntryWiring:
         with (
             patch("custom_components.llmvision.Timeline", return_value=timeline),
             patch("custom_components.llmvision.voice.register_voice_agent") as reg,
+            # plate retention schedules a daily interval on real HA only
+            patch("custom_components.llmvision.plates.async_track_time_interval"),
         ):
             assert await init_module.async_setup_entry(hass, entry) is True
         reg.assert_not_called()
