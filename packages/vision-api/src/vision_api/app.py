@@ -19,8 +19,9 @@ Data routes require a bearer token with a sufficient role (RBAC v1:
 ``/openapi.json`` are open. Rejected requests are audited. A fixed-window
 rate limiter guards data routes (health probes exempt).
 
-Deliberately deferred (blueprint Phase 4 remainder): tenancy/RBAC,
-source/device registration, metrics, realtime WebSocket, webhooks.
+Deliberately deferred (blueprint Phase 4 remainder): tenant isolation,
+OIDC / external identity, per-token quotas, source/device registration,
+metrics, realtime WebSocket, webhooks.
 """
 
 from __future__ import annotations

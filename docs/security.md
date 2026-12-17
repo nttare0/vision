@@ -4,8 +4,16 @@ Defaults that hold for every deployment (blueprint §10).
 
 ## Authentication & authorization
 
-- Single bearer token (`VISION_API_TOKEN`) gates every route except the
-  probe-safe health endpoint; no token → the API **refuses to start**.
+- **Token registry with three roles** (RBAC v1) gates every route
+  except the probe-safe health endpoint; no token configured → the API
+  **refuses to start**:
+  - `reader` — safe methods only (`GET`/`HEAD`),
+  - `writer` — readers plus submissions (`POST`/`PUT`/`PATCH`),
+  - `admin` — everything, including the audit trail.
+- Configured via `VISION_API_TOKENS` (JSON list of
+  `{"token": "…", "role": "reader", "name": "ci"}` entries);
+  `VISION_API_TOKEN` keeps working as a single **admin** token for
+  simple deployments.
 - Failed auth is not just rejected, it is **audited** (`auth.rejected`
   with reason) — rejections are queryable via `GET /api/v1/audit`.
 - Rejection logs carry the sanitized reason only (`missing header` /
@@ -13,12 +21,17 @@ Defaults that hold for every deployment (blueprint §10).
   never written to logs (regression-tested).
 - Submissions are audited too (`job.submit` with job id).
 
+**Explicitly deferred** (documented posture, not implemented): tenant
+isolation, OIDC / external identity providers, per-token quotas, and
+distributed identity across processes.
+
 ## Rate limiting & abuse
 
 - Fixed-window limiter per client IP with `429 + Retry-After`; health
   probes exempt so monitoring never causes self-inflicted outages.
-- In-memory per process (single-node local deployment); Redis variant is
-  the platform-scale path.
+- In-memory per process — a single-process, single-node local
+  deployment. **No Redis-backed shared limiter exists today**; a shared
+  limiter is a platform-scale option for later, not a shipped feature.
 
 ## Privacy defaults
 
@@ -27,9 +40,13 @@ Defaults that hold for every deployment (blueprint §10).
   requiring explicit legal/privacy review (blueprint §5.4).
 - **License-plate reading is explicit opt-in only**: the
   `llmvision.plate_analyzer` service runs only when called (never in a
-  default pipeline), sends the frame to the configured analysis
-  provider (local or cloud, per operator choice) and stores results in
-  a local SQLite table under the data directory.
+  default pipeline) and sends the frame to the configured analysis
+  provider (local or cloud, per operator choice). **Storing readings is
+  a second opt-in** (`plate_history_enabled`, default off) in a local
+  SQLite table under the data directory, with automatic retention
+  (`plate_retention_days`, default 30; `0` = keep forever) and explicit
+  `plate_delete` / `plate_clear` / `plate_export` services (see
+  PRIVACY.md).
 - **Temporary tracks only**: centroid tracks are in-memory integers with
   miss tolerance; no identity is attached and nothing about a track is
   persisted after it drops.

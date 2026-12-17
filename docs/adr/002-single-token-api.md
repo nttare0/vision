@@ -21,7 +21,14 @@ tokens per workload, network-level access control in front".
 
 ## Consequences
 
-- Simple to deploy and audit (one secret, rotation = restart).
-- No per-user audit attribution — audit rows record `api-token` as actor.
-- When RBAC lands it will replace `_auth_dependency` in one place; route
-  handlers already receive identity via `Depends`, so the seam exists.
+- Simple to deploy and audit: a small, explicit token list; rotation =
+  update the env var and restart.
+- Audit rows identify the token **by name** on successful actions and
+  403s (`name` field, `default` for the legacy token); 401 rejections
+  record the fixed actor `api-token` so a presented credential is never
+  written anywhere. There are no user accounts by design.
+- RBAC v1 shipped through the single `_auth_dependency` seam: routes
+  declare the method, the registry maps token → role, and the audit
+  trail enforces `admin`. Tenant isolation, OIDC, per-token quotas and
+  distributed identity stay deferred until a real multi-user need
+  appears (documented in `docs/security.md`).
