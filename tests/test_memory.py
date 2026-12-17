@@ -227,3 +227,30 @@ class TestMemoryAdvanced:
         assert len(memory.memory_strings) == 2
         assert len(memory.memory_paths) == 2
         assert memory._system_prompt == "Custom prompt"
+
+    def test_duplicate_images_get_position_specific_tags(self, mock_hass):
+        """Two identical images must keep their own tags (index() returned
+        the first match for both)."""
+        memory = Memory(mock_hass, strings=["front door", "driveway"], paths=[])
+        memory.memory_images = ["same-bytes", "same-bytes"]
+        result = memory._get_memory_images(memory_type="OpenAI")
+        tags = [b["text"] for b in result if b.get("type") == "text"][1:]
+        assert tags == ["front door:", "driveway:"]
+
+    def test_more_images_than_strings_does_not_crash(self, mock_hass):
+        """A config with fewer tags than images used to IndexError on
+        every call; unpaired images are now skipped."""
+        memory = Memory(mock_hass, strings=["only tag"], paths=[])
+        memory.memory_images = ["a", "b", "c"]
+        result = memory._get_memory_images(memory_type="OpenAI")
+        # prompt + one (tag + image) pair
+        assert len(result) == 3
+        assert result[1]["text"] == "only tag:"
+
+    def test_no_shared_mutable_default_between_instances(self, mock_hass):
+        """The old [] defaults were shared: mutating one Memory leaked
+        into the next construction."""
+        first = Memory(mock_hass)
+        first.memory_strings.append("leak")
+        second = Memory(mock_hass)
+        assert second.memory_strings == []
