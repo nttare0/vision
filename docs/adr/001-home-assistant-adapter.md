@@ -16,8 +16,9 @@ The component keeps its public surface (service names, fields, response
 shapes) but delegates **core-first**: every service call goes through
 `vision_core_bridge.py` into vision-core (`AnalysisWorker`, `Event`,
 `MediaStorage`), and falls back to the legacy in-component path only when
-the core raises. The contract tests freeze the service list (9) so an
-accidental rename or addition fails CI.
+the core raises. The contract tests freeze the service list
+(`EXPECTED_SERVICES`, currently 12) so an accidental rename or
+addition fails CI.
 
 ## Consequences
 

@@ -32,8 +32,8 @@ It is the engine behind use cases like:
 
 ## Features
 
-- **Nine services** — image, video, stream and data analysis; timeline event create/query; proactive TTS announcements; license-plate reading and history
-- **Many providers** — OpenAI, Azure OpenAI, Anthropic, Google Gemini, Groq, Ollama, LocalAI, AWS Bedrock and custom OpenAI-compatible endpoints, with fallback provider support
+- **Twelve services** — image, video, stream and data analysis; timeline event create/query; proactive TTS announcements; license-plate reading and history with explicit delete/clear/export
+- **Many providers** — OpenAI, Azure OpenAI, Anthropic, Google Gemini, Groq, Mistral, Ollama, LocalAI, AWS Bedrock and custom OpenAI-compatible endpoints, with fallback provider support
 - **Reference context** — supply reference images and descriptions so the model keeps context across calls
 - **Timeline & calendar** — store events with snapshots, query them, and view them as a Home Assistant calendar
 - **Structured output** — request schema-validated JSON from capable models
@@ -76,6 +76,9 @@ reported in the Home Assistant log at startup.
 | `llmvision.announce` | Analyze a camera and speak the result via TTS |
 | `llmvision.plate_analyzer` | Read a license plate from a camera and remember it |
 | `llmvision.get_plate_history` | List remembered license plates |
+| `llmvision.plate_delete` | Remove one remembered plate |
+| `llmvision.plate_clear` | Wipe the whole plate registry (works while history is disabled) |
+| `llmvision.plate_export` | Export all remembered plates as JSON |
 
 Full input schemas: [`custom_components/llmvision/services.yaml`](custom_components/llmvision/services.yaml).
 
