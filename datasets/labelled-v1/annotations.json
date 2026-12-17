@@ -1,0 +1,183 @@
+{
+  "images": [
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.05,
+            0.03,
+            0.68,
+            0.97
+          ]
+        }
+      ],
+      "file": "images/astronaut.png",
+      "id": "astronaut"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.02,
+            0.13,
+            0.63,
+            0.87
+          ]
+        }
+      ],
+      "file": "images/camera.png",
+      "id": "camera"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.02,
+            0.0,
+            0.96,
+            0.98
+          ]
+        }
+      ],
+      "file": "images/chelsea.png",
+      "id": "chelsea"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.3,
+            0.05,
+            0.37,
+            0.67
+          ]
+        }
+      ],
+      "file": "images/coffee.png",
+      "id": "coffee"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.02,
+            0.03,
+            0.93,
+            0.94
+          ]
+        }
+      ],
+      "file": "images/horse.png",
+      "id": "horse"
+    }
+  ],
+  "name": "labelled-v1",
+  "notes": "Hand-drawn boxes on scikit-image sample photos; sequences are synthetic translations/occluders of the same photos. See scripts/build_labelled_set.py and SOURCES.md.",
+  "sequences": [
+    {
+      "frames": [
+        {
+          "boxes": [
+            {
+              "label": "horse",
+              "track": "h1",
+              "xywh": [
+                0.02,
+                0.03,
+                0.93,
+                0.94
+              ]
+            }
+          ],
+          "file": "sequences/horse_motion_0.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "horse",
+              "track": "h1",
+              "xywh": [
+                0.04,
+                0.03,
+                0.93,
+                0.94
+              ]
+            }
+          ],
+          "file": "sequences/horse_motion_1.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "horse",
+              "track": "h1",
+              "xywh": [
+                0.06,
+                0.03,
+                0.93,
+                0.94
+              ]
+            }
+          ],
+          "file": "sequences/horse_motion_2.png"
+        }
+      ],
+      "id": "horse-motion"
+    },
+    {
+      "frames": [
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "p1",
+              "xywh": [
+                0.05,
+                0.03,
+                0.68,
+                0.97
+              ]
+            }
+          ],
+          "file": "sequences/astronaut_occlusion_0.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "p1",
+              "xywh": [
+                0.05,
+                0.03,
+                0.68,
+                0.97
+              ]
+            }
+          ],
+          "file": "sequences/astronaut_occlusion_1.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "p1",
+              "xywh": [
+                0.05,
+                0.03,
+                0.68,
+                0.97
+              ]
+            }
+          ],
+          "file": "sequences/astronaut_occlusion_2.png"
+        }
+      ],
+      "id": "astronaut-occlusion"
+    }
+  ]
+}

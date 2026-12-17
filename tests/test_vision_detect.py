@@ -84,12 +84,24 @@ class TestLetterbox:
     def test_unletterbox_maps_back_to_frame_space(self):
         image = Image.new("RGB", (640, 480))
         _, meta = letterbox(image, 320)
-        # model-space center box → frame space (0.5, 0.5, 0.2, 0.2667)
+        # Model-space CENTER box (0.5, 0.5, 0.2, 0.2) → frame-space
+        # TOP-LEFT xywh (contract semantics): w 0.2, h 0.2·320/0.5/480
+        # = 0.2667, x = 0.5 − 0.1 = 0.4, y = 0.5 − 0.1333 = 0.3667
+        # (640×480→320: scale 0.5, pad_x 0, pad_y 40).
         x, y, w, h = unletterbox_cxcywh(0.5, 0.5, 0.2, 0.2, meta)
-        assert x == pytest.approx(0.5, abs=1e-3)
-        assert y == pytest.approx(0.5, abs=1e-3)
+        assert x == pytest.approx(0.4, abs=1e-3)
+        assert y == pytest.approx(0.3667, abs=1e-3)
         assert w == pytest.approx(0.2, abs=1e-3)
         assert h == pytest.approx(0.2667, abs=1e-3)
+
+    def test_unletterbox_center_to_corner_identity_without_padding(self):
+        # Square frame, no pad, scale 1 → x = cx − w/2 exactly.
+        image = Image.new("RGB", (320, 320))
+        _, meta = letterbox(image, 320)
+        x, y, w, h = unletterbox_cxcywh(0.6, 0.4, 0.2, 0.1, meta)
+        assert x == pytest.approx(0.5, abs=1e-6)
+        assert y == pytest.approx(0.35, abs=1e-6)
+        assert (w, h) == pytest.approx((0.2, 0.1))
 
     def test_unletterbox_clamps_outside_boxes(self):
         image = Image.new("RGB", (100, 100))
@@ -187,8 +199,11 @@ class TestOnnxDetector:
         assert all(d.frame_id == "f1" for d in dets)
         assert all(0.0 <= d.bbox.x <= 1.0 and 0.0 < d.bbox.width <= 1.0 for d in dets)
         person = next(d for d in dets if d.label == "person")
-        assert person.bbox.x == pytest.approx(0.5, abs=1e-3)
-        assert person.bbox.y == pytest.approx(0.5, abs=1e-3)
+        # Toy emits center (0.5, 0.5, 0.2, 0.2); 640×480→32 letterbox
+        # (scale .05, pad_y 4) maps it to frame-space top-left xywh:
+        # x = 0.4, y = 0.3667, w = 0.2, h = 0.2·32/.05/480 = 0.2667
+        assert person.bbox.x == pytest.approx(0.4, abs=1e-3)
+        assert person.bbox.y == pytest.approx(0.3667, abs=1e-3)
         assert person.bbox.width == pytest.approx(0.2, abs=1e-3)
         assert person.bbox.height == pytest.approx(0.2667, abs=1e-3)
         assert person.confidence == pytest.approx(0.92, abs=1e-3)
