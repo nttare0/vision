@@ -72,8 +72,16 @@ def decode_yolo(
     conf_threshold: float,
     iou_threshold: float,
     class_names: list[str] | None = None,
+    input_size: int | None = None,
 ) -> list[RawDetection]:
-    """Decode ``[1, 4+nc, N]`` (or ``[4+nc, N]``) YOLO-style output."""
+    """Decode ``[1, 4+nc, N]`` (or ``[4+nc, N]``) YOLO-style output.
+
+    Box units: standard YOLO exports (v5/v8) emit input-space **pixel**
+    coordinates; normalized exports emit ``0..1``. The two are told
+    apart per tensor (normalized values never exceed 1) and pixel boxes
+    are divided by ``input_size`` so ``RawDetection`` is always
+    normalized input space — what ``unletterbox_cxcywh`` expects.
+    """
     arr = np.asarray(prediction, dtype=np.float32)
     if arr.ndim == 3:
         arr = arr[0]
@@ -85,6 +93,12 @@ def decode_yolo(
             f"model has {num_classes} classes but {len(class_names)} labels given"
         )
     boxes = arr[0:4].T  # (N, 4) cx cy w h
+    if boxes.size and float(np.abs(boxes).max()) > 1.5:
+        if input_size is None:
+            raise ValueError(
+                "pixel-space YOLO boxes require input_size to normalize"
+            )
+        boxes = boxes / float(input_size)
     class_scores = arr[4:].T  # (N, nc)
     best_idx = class_scores.argmax(axis=1)
     best_score = class_scores.max(axis=1)
