@@ -23,13 +23,20 @@ class BoundingBox(BaseModel):
 
 
 class Detection(BaseModel):
-    """One object seen in one frame."""
+    """One object seen in one frame.
+
+    ``ts`` is the sampling timestamp in seconds from the start of the
+    media (video paths only; ``None`` for still images), so events can
+    explain *when* inside a clip an object was seen. ``frame_id``
+    references the exact sampled frame.
+    """
 
     frame_id: str
     label: str
     confidence: float = Field(ge=0.0, le=1.0)
     bbox: BoundingBox
     track_id: str | None = None
+    ts: float | None = None
 
 
 class Track(BaseModel):

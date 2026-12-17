@@ -10,7 +10,7 @@ from .detections import BoundingBox, Detection, Track
 from .geometry import Region
 from .events import Event, Provenance, Severity
 from .jobs import AnalysisJob, JobStatus
-from .media import Frame, MediaReference
+from .media import Frame, MediaReference, MediaSniff, sniff_media
 
 __version__ = "0.1.0"
 
@@ -25,6 +25,7 @@ __all__ = [
     "Frame",
     "JobStatus",
     "MediaReference",
+    "MediaSniff",
     "Provenance",
     "Region",
     "Severity",
@@ -32,4 +33,5 @@ __all__ = [
     "SourceType",
     "Track",
     "__version__",
+    "sniff_media",
 ]
