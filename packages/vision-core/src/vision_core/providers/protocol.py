@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
+
+if TYPE_CHECKING:
+    from .capabilities import ProviderCapabilities
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -66,6 +69,6 @@ class VisionProvider(Protocol):
     """Anything that can turn a ProviderRequest into a ProviderResponse."""
 
     name: str
-    capabilities: ProviderCapabilities  # noqa: F821 - defined in capabilities.py
+    capabilities: ProviderCapabilities
 
     async def analyze(self, request: ProviderRequest) -> ProviderResponse: ...

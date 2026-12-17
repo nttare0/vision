@@ -115,7 +115,7 @@ def probe_video(path: str, *, timeout: float = 10.0) -> VideoInfo:
     has_video = any(s.get("codec_type") == "video" for s in streams)
     raw_duration = (payload.get("format") or {}).get("duration")
     try:
-        duration = float(raw_duration)
+        duration = float(raw_duration) if raw_duration is not None else 0.0
     except (TypeError, ValueError):
         duration = 0.0  # unknown (live streams) — caller decides policy
     return VideoInfo(duration=duration, has_video_stream=has_video)

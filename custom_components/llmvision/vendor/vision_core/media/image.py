@@ -142,7 +142,7 @@ def resize_image(
     scale = min(max_width / img.width, max_height / img.height)
     new_size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
     im = _open_transformable(img)
-    resized = im.resize(new_size, Image.LANCZOS)
+    resized = im.resize(new_size, Image.Resampling.LANCZOS)
     return _encode(resized, img.fmt, quality)
 
 

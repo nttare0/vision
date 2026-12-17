@@ -84,6 +84,14 @@ def _parse_dt(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value)
 
 
+def _parse_dt_required(value: str | None) -> datetime:
+    """Parse a NOT NULL timeline column; corrupt rows fail loudly."""
+    parsed = _parse_dt(value)
+    if parsed is None:
+        raise ValueError(f"expected non-null datetime column, got {value!r}")
+    return parsed
+
+
 class _SqliteBase:
     """Shared connection handling: one connection, lock-guarded."""
 
@@ -257,7 +265,7 @@ class SqliteEventRepository(_SqliteBase):
             source_id=row["source_id"],
             domain=row["domain"],
             event_type=row["event_type"],
-            started_at=_parse_dt(row["started_at"]),
+            started_at=_parse_dt_required(row["started_at"]),
             ended_at=_parse_dt(row["ended_at"]),
             severity=Severity(row["severity"]),
             summary=row["summary"],
@@ -482,8 +490,8 @@ class SqliteJobStore(_SqliteBase):
             error_category=row["error_category"],
             event_id=row["event_id"],
             payload=json.loads(payload) if payload else None,
-            created_at=_parse_dt(row["created_at"]),
-            updated_at=_parse_dt(row["updated_at"]),
+            created_at=_parse_dt_required(row["created_at"]),
+            updated_at=_parse_dt_required(row["updated_at"]),
         )
 
 
@@ -541,5 +549,5 @@ class SqliteAuditRepository(_SqliteBase):
             action=row["action"],
             resource=row["resource"],
             detail=json.loads(detail) if detail else None,
-            occurred_at=_parse_dt(row["occurred_at"]),
+            occurred_at=_parse_dt_required(row["occurred_at"]),
         )

@@ -425,11 +425,13 @@ The project includes a GitHub Actions workflow (`.github/workflows/tests.yaml`) 
 ### What the CI Does
 
 1. **Matrix Testing**: Tests run on Python
-2. **Unit Tests**: Runs all unit tests (excludes integration tests)
-3. **Coverage**: Measures every platform package plus the HA component
+2. **Lint**: `ruff check .` over the whole repository
+3. **Type check**: `mypy` over `packages/` (see `mypy.ini`)
+4. **Unit Tests**: Runs all unit tests (excludes integration tests)
+5. **Coverage**: Measures every platform package plus the HA component
    and fails the build when a published per-package threshold is
    breached (table above; the run summary gets the full table)
-4. **Test Summary**: Provides a summary of test results
+6. **Test Summary**: Provides a summary of test results
 
 ### Viewing Test Results
 
@@ -443,6 +445,10 @@ The project includes a GitHub Actions workflow (`.github/workflows/tests.yaml`) 
 Always run tests locally before pushing:
 
 ```bash
+# Lint + type check (both enforced in CI before the tests run)
+ruff check .
+mypy
+
 # Quick test
 pytest tests/ -m "not integration" -q
 
@@ -465,6 +471,10 @@ The project includes several configuration files for testing:
   - Testing frameworks and plugins
   - Home Assistant testing utilities
   - Mocking and coverage tools
+
+- **`ruff.toml`** - Lint configuration (repo-wide `ruff check .`)
+
+- **`mypy.ini`** - Type checking for `packages/` (plain `mypy`)
 
 - **`.coveragerc`** (optional) - Additional coverage configuration
   - Can be used to override pytest.ini coverage settings

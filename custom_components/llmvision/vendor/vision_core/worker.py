@@ -357,6 +357,8 @@ class AnalysisWorker:
             raise MediaError(f"unsupported media uri: {uri}")
         if self._media is None:
             raise MediaError("media storage not configured")
+        if self._detector is None:
+            raise MediaError("detector not configured")
         data = await self._media.get(uri)
         if sniff_media(data).kind == "video":
             return await self._run_video_detection(request, data)

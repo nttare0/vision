@@ -120,6 +120,8 @@ class RTSPSource:
         while not self._closed:
             proc = await self._spawn()
             self._proc = proc
+            if proc.stdout is None:  # spawn always requests PIPE
+                raise FFmpegError("ffmpeg stdout unavailable")
             splitter = JpegSplitter()
             got_frame = False
             try:

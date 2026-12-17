@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(f"model:        {detector.model_name} ({detector.layout})")
     print(f"image:        {image.size[0]}x{image.size[1]}")
-    print(f"iterations:   {int(stats['iterations'])}")
+    print(f"iterations:   {int(stats['iterations'] or 0)}")
     print(f"mean:         {stats['mean_ms']:.2f} ms")
     print(f"p50:          {stats['p50_ms']:.2f} ms")
     print(f"p95:          {stats['p95_ms']:.2f} ms")

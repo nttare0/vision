@@ -47,7 +47,7 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Mapping
+from typing import Any, Mapping
 
 from vision_core import AnalysisWorker, VisionEngine
 from vision_core.providers import (
@@ -88,17 +88,17 @@ def _data_dir(env: Mapping[str, str]) -> Path:
 def _build_engine(env: Mapping[str, str]) -> VisionEngine:
     provider = env.get("VISION_PROVIDER", "mock").strip().lower()
     model = env.get("VISION_MODEL") or _DEFAULT_MODELS.get(provider, "mock-1")
+    adapter: MockProvider | OpenAIAdapter | AnthropicAdapter
+    kwargs: dict[str, Any] = {}
+    if env.get("VISION_BASE_URL"):
+        kwargs["base_url"] = env["VISION_BASE_URL"]
     if provider == "mock":
         adapter = MockProvider()
     elif provider == "openai":
         adapter = OpenAIAdapter(
             api_key=env.get("VISION_API_KEY", ""),
             model=model,
-            **(
-                {"base_url": env["VISION_BASE_URL"]}
-                if env.get("VISION_BASE_URL")
-                else {}
-            ),
+            **kwargs,
         )
     elif provider == "anthropic":
         adapter = AnthropicAdapter(
