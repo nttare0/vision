@@ -224,3 +224,39 @@ class TestWorkerRetention:
         worker.run_once = AsyncMock(return_value=None)
         await worker_loop(worker, poll_interval=0.01, max_iterations=1)
         worker.run_retention.assert_not_awaited()
+
+    async def test_media_refs_beyond_first_event_page_are_kept(self, tmp_path):
+        """EventFilter pages at 100 rows: refs on later pages must still
+        count, or retention deletes media a surviving event points at."""
+        events = SqliteEventRepository(tmp_path / "events.db")
+        media = LocalMediaStorage(tmp_path / "media")
+        uri = "asset://uploads/beyond-page.png"
+        await media.put(uri, b"bytes")
+        path = Path(media.root) / "uploads" / "beyond-page.png"
+        ts = OLD.timestamp()
+        os.utime(path, (ts, ts))
+
+        # 150 surviving events; the ref sits on the oldest (listed last,
+        # past the default 100-row page).
+        for i in range(149):
+            await events.add(
+                _event(f"filler-{i}", started_at=NOW - timedelta(seconds=i + 1))
+            )
+        await events.add(
+            _event(
+                "deep",
+                started_at=NOW - timedelta(days=10),
+                asset_refs=[uri],
+            )
+        )
+
+        class _NoJobs:
+            async def list(self):
+                return []
+
+        counts = await run_retention(
+            events=events, jobs=_NoJobs(), media=media, days=30, now=NOW
+        )
+        assert counts["events"] == 0  # all 150 survive the cutoff
+        assert counts["media"] == 0  # ref on page 2 protected the file
+        assert path.exists()

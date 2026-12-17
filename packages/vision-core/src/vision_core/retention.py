@@ -51,8 +51,16 @@ async def run_retention(
 async def _referenced_assets(events, jobs) -> set[str]:
     """Every ``asset://`` uri still pointed at by a surviving record."""
     refs: set[str] = set()
-    for event in await events.list(EventFilter()):
-        refs.update(event.asset_refs)
+    # EventFilter caps a page (default 100, max 1000): page through every
+    # surviving event — a missed ref means deleting media a row still points at.
+    offset = 0
+    while True:
+        page = await events.list(EventFilter(limit=1000, offset=offset))
+        for event in page:
+            refs.update(event.asset_refs)
+        if len(page) < 1000:
+            break
+        offset += 1000
     for job in await jobs.list():
         payload = job.payload or {}
         for uri in payload.get("media", []):
