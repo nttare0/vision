@@ -760,3 +760,179 @@ class TestMediaProcessor:
 
         assert result is processor.client
         processor.add_images.assert_awaited_once()
+
+
+    def test_convert_to_rgb_palette_mode(self, processor):
+        """Palette images must be converted — JPEG cannot encode mode P."""
+        img = Image.new("P", (8, 8))
+        result = processor._convert_to_rgb(img)
+        assert result.mode == "RGB"
+
+    @pytest.mark.asyncio
+    async def test_record_handles_rgba_frames(self, processor):
+        """RGBA camera frames must not crash the JPEG re-encode in record()."""
+        clock = {"now": 0.0}
+
+        async def fake_sleep(delay):
+            clock["now"] += delay
+
+        processor.hass.loop.run_in_executor.side_effect = (
+            lambda _executor, func, *args: func(*args)
+        )
+        processor.hass.states.get.return_value = SimpleNamespace(
+            attributes={"entity_picture": "/api/camera_proxy/camera.front"}
+        )
+
+        def _make_png_bytes(color):
+            buffer = io.BytesIO()
+            Image.new("RGBA", (16, 16), color=color).save(buffer, format="PNG")
+            return buffer.getvalue()
+
+        frame_iter = iter(
+            [
+                _make_png_bytes((0, 0, 0, 255)),
+                _make_png_bytes((128, 128, 128, 255)),
+                _make_png_bytes((255, 255, 255, 255)),
+            ]
+        )
+
+        async def fake_fetch(*args, **kwargs):
+            frame = next(frame_iter, None)
+            if frame is None:
+                clock["now"] = 10.0
+            return frame
+
+        processor._fetch = AsyncMock(side_effect=fake_fetch)
+        processor._similarity_score = Mock(side_effect=[0.9, 0.1])
+        processor.resize_image = AsyncMock(
+            side_effect=["encoded-0", "encoded-1", "encoded-2"]
+        )
+        processor._select_keyframe_index = AsyncMock(return_value=0)
+
+        with patch(
+            "custom_components.llmvision.media_handlers.get_url",
+            return_value="http://ha.local",
+        ), patch(
+            "custom_components.llmvision.media_handlers.time.time",
+            side_effect=lambda: clock["now"],
+        ), patch(
+            "custom_components.llmvision.media_handlers.asyncio.sleep",
+            side_effect=fake_sleep,
+        ):
+            await processor.record(
+                image_entities=["camera.front"],
+                duration=2.5,
+                max_frames=3,
+                target_width=128,
+                include_filename=False,
+                expose_images=False,
+            )
+
+        assert processor.client.add_frame.call_count == 3
+
+    @pytest.mark.asyncio
+    async def test_add_images_filename_for_extensionless_file(
+        self, processor, tmp_path
+    ):
+        """An extensionless image path must not IndexError on include_filename."""
+        image_file = tmp_path / "photo"
+        image_file.write_bytes(b"not-a-real-image")
+        processor.resize_image = AsyncMock(return_value="encoded")
+
+        with patch(
+            "custom_components.llmvision.media_handlers.get_url",
+            return_value="http://ha.local",
+        ):
+            await processor.add_images(
+                image_entities=[],
+                image_paths=[str(image_file)],
+                target_width=128,
+                include_filename=True,
+                expose_images=False,
+            )
+
+        assert [
+            call.kwargs["filename"]
+            for call in processor.client.add_frame.call_args_list
+        ] == ["photo"]
+
+    @pytest.mark.asyncio
+    async def test_add_video_terminates_hung_ffmpeg_on_timeout(self, processor):
+        """A live ffmpeg past the deadline must be terminated and raise.
+
+        The old handler only 'terminated' processes that had already exited
+        (inverted returncode check) and never enforced ffmpeg_timeout, so a
+        hung process leaked and the call blocked."""
+        import asyncio
+
+        class FakeStdout:
+            def __init__(self, chunks):
+                self._chunks = list(chunks)
+
+            async def read(self, _size):
+                if self._chunks:
+                    return self._chunks.pop(0)
+                return b""
+
+        class HangingProcess:
+            def __init__(self):
+                self.pid = 4321
+                self.stdout = FakeStdout([b""])  # no frames, then silence
+                self.stderr = None
+                self.returncode = None
+                self.terminated = False
+                self.killed = False
+
+            async def wait(self):
+                while self.returncode is None:
+                    await asyncio.sleep(0.01)
+                return self.returncode
+
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+
+            def kill(self):
+                self.killed = True
+                self.returncode = -9
+
+        process = HangingProcess()
+
+        with patch(
+            "custom_components.llmvision.media_handlers.asyncio.create_subprocess_exec",
+            AsyncMock(return_value=process),
+        ), pytest.raises(ServiceValidationError, match="exceeded"):
+            await processor.add_video(
+                video_path="/tmp/test_clip.mp4",
+                base_url="http://ha.local",
+                max_frames=3,
+                target_width=128,
+                include_filename=False,
+                expose_images=False,
+                ffmpeg_timeout=0.05,
+            )
+
+        assert process.terminated is True
+        assert process.returncode is not None
+
+    @pytest.mark.asyncio
+    async def test_add_videos_does_not_mutate_input_list(self, processor):
+        """Frigate event urls must not be appended to the caller's list."""
+        processor.add_video = AsyncMock(return_value=processor.client)
+        video_paths = ["clip.mp4"]
+
+        with patch(
+            "custom_components.llmvision.media_handlers.get_url",
+            return_value="http://ha.local",
+        ):
+            await processor.add_videos(
+                video_paths=video_paths,
+                event_ids=["event-1"],
+                max_frames=5,
+                target_width=128,
+                include_filename=False,
+                expose_images=False,
+            )
+
+        assert video_paths == ["clip.mp4"]
+        assert processor.add_video.await_count == 2
