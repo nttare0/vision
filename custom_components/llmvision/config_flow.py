@@ -99,8 +99,7 @@ class llmvisionConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             "OpenAI": self.async_step_openai,
             "OpenWebUI": self.async_step_openwebui,
             "OpenRouter": self.async_step_openrouter,
-            # TODO: Enable in next minor release (1.8.0).
-            # "Mistral": self.async_step_mistral,
+            "Mistral": self.async_step_mistral,
         }
 
         step_method = provider_steps.get(provider)
@@ -139,8 +138,7 @@ class llmvisionConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                 "OpenAI",
                                 "OpenWebUI",
                                 "OpenRouter",
-                                # TODO: Enable in next minor release (1.8.0).
-                                # "Mistral",
+                                "Mistral",
                                 "Custom OpenAI",
                             ],
                             "mode": "dropdown",
