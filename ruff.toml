@@ -1,0 +1,13 @@
+# Ruff lint config — enforced in CI (`lint` job in tests.yaml).
+# Run locally: .venv/bin/ruff check .
+target-version = "py311"
+extend-exclude = [
+    "custom_components/llmvision/vendor",
+    "dist",
+    "build",
+]
+
+[lint.per-file-ignores]
+# These set up sys.path / skip guards BEFORE imports on purpose.
+"tests/conftest.py" = ["E402"]
+"tests/test_config_flow.py" = ["E402"]

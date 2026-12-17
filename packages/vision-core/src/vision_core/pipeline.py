@@ -6,7 +6,6 @@ supply already-decoded content parts, keeping the engine framework-free.
 
 from __future__ import annotations
 
-import time
 
 from vision_contracts import AnalysisRequest, AnalysisResult, Provenance
 
@@ -53,7 +52,6 @@ class VisionEngine:
             },
         )
 
-        started = time.monotonic()
         response = await self._router.analyze(provider_request)
 
         return AnalysisResult(

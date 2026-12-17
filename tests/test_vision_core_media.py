@@ -15,7 +15,6 @@ for p in (str(CONTRACTS_SRC), str(CORE_SRC)):
         sys.path.insert(0, p)
 
 from vision_core.media import (  # noqa: E402
-    DecodedImage,
     MediaError,
     chunked,
     convert_image,

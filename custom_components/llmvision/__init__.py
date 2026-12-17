@@ -3,7 +3,8 @@ from .timeline import Timeline
 from .providers import Request
 from .memory import Memory
 from .media_handlers import MediaProcessor
-import os, re
+import os
+import re
 from datetime import timedelta
 from homeassistant.util import dt as dt_util
 from homeassistant.config_entries import ConfigEntry
@@ -602,7 +603,7 @@ async def _create_event(
 
         if config_entry is None:
             raise ServiceValidationError(
-                f"Settings config entry not found. Please set up LLM Vision first."
+                "Settings config entry not found. Please set up LLM Vision first."
             )
 
         timeline = Timeline(hass, config_entry)
@@ -915,7 +916,6 @@ def setup(hass, config):
 
     async def create_event(data_call) -> None:
         """Handle the service call to create an event"""
-        start = dt_util.now()
         call = ServiceCallData(data_call).get_service_call_data()
 
         # Find timeline config
@@ -928,7 +928,7 @@ def setup(hass, config):
 
         if config_entry is None:
             raise ServiceValidationError(
-                f"Config entry not found. Please create the 'Settings' config entry first."
+                "Config entry not found. Please create the 'Settings' config entry first."
             )
 
         timeline: Timeline = Timeline(hass, config_entry)
@@ -956,7 +956,7 @@ def setup(hass, config):
 
         if config_entry is None:
             raise ServiceValidationError(
-                f"Config entry not found. Please create the 'Settings' config entry first."
+                "Config entry not found. Please create the 'Settings' config entry first."
             )
 
         timeline: Timeline = Timeline(hass, config_entry)

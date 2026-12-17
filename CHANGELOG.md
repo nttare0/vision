@@ -45,6 +45,11 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   (`datasets/labelled-v1`, regenerable via
   `scripts/build_labelled_set.py`) and `docs/models/` model cards
   document acquisition-by-checksum without bundling weights.
+- Lint: repository-wide `ruff check` (config in `ruff.toml`) wired
+  into CI as a `Lint (ruff)` step; all pre-existing findings fixed
+  (unused imports/variables, ambiguous `l` names, `type() ==` /
+  `!= False` comparisons, duplicate dict keys in the benchmark
+  visualizer — effective colors unchanged).
 - CI coverage now measures every platform package plus the Home
   Assistant component and enforces published per-package thresholds
   (`scripts/check_coverage.py`, table in README_TESTING.md); the run

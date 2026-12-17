@@ -59,3 +59,4 @@ voluptuous-openapi==0.1.0
 voluptuous-serialize==2.7.0
 boto3==1.41.2
 scikit-image>=0.22
+ruff==0.8.4

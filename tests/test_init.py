@@ -24,8 +24,6 @@ from custom_components.llmvision import (
 from custom_components.llmvision.const import (
     CONF_API_KEY,
     CONF_DEFAULT_MODEL,
-    CONF_PROVIDER,
-    CONF_RETENTION_TIME,
     DOMAIN,
 )
 

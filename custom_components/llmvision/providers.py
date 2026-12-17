@@ -730,7 +730,7 @@ class OpenAI(Provider):
             default_parameters.get("reasoning_effort", "none")
         )
         supported_effort = self._model_supports_thinking(max_effort)
-        if max_effort != "none" and supported_effort != False:
+        if max_effort != "none" and supported_effort is not False:
             payload["reasoning_effort"] = supported_effort
 
         # Remove temperature and top_p if model is gpt-5
@@ -815,7 +815,7 @@ class OpenAI(Provider):
             default_parameters.get("reasoning_effort", "none")
         )
         supported_effort = self._model_supports_thinking(max_effort)
-        if max_effort != "none" and supported_effort != False:
+        if max_effort != "none" and supported_effort is not False:
             payload["reasoning_effort"] = supported_effort
 
         # Remove temperature and top_p if model is gpt-5
@@ -1299,7 +1299,7 @@ class Anthropic(Provider):
             "temperature": 0.5,
         }
         await self._post(
-            url=f"https://api.anthropic.com/v1/messages", headers=header, data=payload
+            url="https://api.anthropic.com/v1/messages", headers=header, data=payload
         )
 
 

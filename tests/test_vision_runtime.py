@@ -65,7 +65,7 @@ class TestBuildAppFromEnv:
         if provider != "mock":
             overrides["VISION_API_KEY"] = "test-key"
         app = build_app_from_env(_env(tmp_path, **overrides))
-        worker = app.state  # app built; provider validated during construction
+        _ = app.state  # app built; provider validated during construction
         assert app.title == "Vision Platform API"
 
     def test_rate_limit_env_enables_limiter(self, tmp_path):

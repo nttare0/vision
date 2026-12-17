@@ -14,7 +14,6 @@ from . import _http
 from .capabilities import ProviderCapabilities, ensure_supported
 from .errors import InvalidResponseError, ServerError
 from .protocol import (
-    ContentPart,
     ProviderRequest,
     ProviderResponse,
     TokenUsage,

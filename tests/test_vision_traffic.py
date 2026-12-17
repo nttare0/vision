@@ -336,7 +336,6 @@ class TestTrafficAnalyzer:
         # east, west, east again — one count per direction for this track
         xs = [0.40, 0.46, 0.52, 0.46, 0.52]
         for i, x in enumerate(xs):
-            detector = analyzer._detector  # scripted via frames below
             script = {f"f{i}": [_det(f"f{i}", x, 0.5)]}
             analyzer._detector = SequenceDetector(script)
             await analyzer.process_frame(_frame(f"f{i}", _ts(12, i, 0)))

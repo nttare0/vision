@@ -8,7 +8,7 @@ whose acknowledgement was lost can never duplicate the event.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from .client import PlatformClient
 from .outbox import SqliteOutbox

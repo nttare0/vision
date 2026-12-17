@@ -19,7 +19,6 @@ from vision_core.media.ffmpeg import (
     FFmpegError,
     JpegSplitter,
     VideoInfo,
-    ffmpeg_available,
     probe_video,
     sample_video,
     scale_filter,
