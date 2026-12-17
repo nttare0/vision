@@ -17,8 +17,11 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class Memory:
-    def __init__(self, hass, strings=[], paths=[], system_prompt=None):
+    def __init__(self, hass, strings=None, paths=None, system_prompt=None):
         self.hass = hass
+        # Never share a mutable default list between instances.
+        strings = [] if strings is None else strings
+        paths = [] if paths is None else paths
         self.entry = self._find_memory_entry()
         if self.entry is None:
 
@@ -52,8 +55,7 @@ class Memory:
         if memory_type == "OpenAI":
             if self.memory_images:
                 content.append({"type": "text", "text": memory_prompt})
-            for image in self.memory_images:
-                tag = self.memory_strings[self.memory_images.index(image)]
+            for image, tag in zip(self.memory_images, self.memory_strings):
 
                 content.append({"type": "text", "text": tag + ":"})
                 content.append(
@@ -66,8 +68,7 @@ class Memory:
         elif memory_type == "OpenAI-legacy":
             if self.memory_images:
                 content.append({"type": "text", "text": memory_prompt})
-            for image in self.memory_images:
-                tag = self.memory_strings[self.memory_images.index(image)]
+            for image, tag in zip(self.memory_images, self.memory_strings):
 
                 content.append({"type": "text", "text": tag + ":"})
                 content.append(
@@ -80,8 +81,7 @@ class Memory:
         elif memory_type == "Ollama":
             if self.memory_images:
                 content.append({"role": "user", "content": memory_prompt})
-            for image in self.memory_images:
-                tag = self.memory_strings[self.memory_images.index(image)]
+            for image, tag in zip(self.memory_images, self.memory_strings):
 
                 content.append(
                     {"role": "user", "content": tag + ":", "images": [image]}
@@ -90,8 +90,7 @@ class Memory:
         elif memory_type == "Anthropic":
             if self.memory_images:
                 content.append({"type": "text", "text": memory_prompt})
-            for image in self.memory_images:
-                tag = self.memory_strings[self.memory_images.index(image)]
+            for image, tag in zip(self.memory_images, self.memory_strings):
 
                 content.append({"type": "text", "text": tag + ":"})
                 content.append(
@@ -107,8 +106,7 @@ class Memory:
         elif memory_type == "Google":
             if self.memory_images:
                 content.append({"text": memory_prompt})
-            for image in self.memory_images:
-                tag = self.memory_strings[self.memory_images.index(image)]
+            for image, tag in zip(self.memory_images, self.memory_strings):
 
                 content.append({"text": tag + ":"})
                 content.append(
@@ -117,8 +115,7 @@ class Memory:
         elif memory_type == "AWS":
             if self.memory_images:
                 content.append({"text": memory_prompt})
-            for image in self.memory_images:
-                tag = self.memory_strings[self.memory_images.index(image)]
+            for image, tag in zip(self.memory_images, self.memory_strings):
 
                 content.append({"text": tag + ":"})
                 content.append(
