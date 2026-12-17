@@ -43,6 +43,27 @@ Specifically:
 - We do not have access to user configurations or Home Assistant data.
 All processing occurs locally within the user’s Home Assistant environment and according to the configuration they control.
 
+**License Plate History (opt-in, local)**
+
+License plate readings can be remembered in a local SQLite registry
+(`config/llmvision/plates.db`). This is **off by default**: plates are
+only stored after you enable *Plate history* in Settings → Privacy.
+When enabled:
+
+- **Retention:** records older than *Plate retention days*
+  (default **30**) are purged automatically once a day. Setting the
+  value to `0` disables automatic purging — an explicit choice to keep
+  records indefinitely. Invalid values never trigger deletion (purging
+  is disabled instead).
+- **You stay in control:** the `llmvision.plate_delete` service removes
+  one plate, `llmvision.plate_clear` wipes the whole registry (this
+  also works while history is disabled, so opting out can always remove
+  existing data), and `llmvision.plate_export` returns everything
+  stored as JSON. Export/clear are explicit service calls — nothing is
+  exported or shared automatically.
+- **Nothing leaves your instance** and plate values are never written
+  to logs (only action counts).
+
 ### 4. Data Sharing
 Because we do not collect personal data (other than aggregated website analytics via Google Analytics), we do not sell, rent, or share user information with third parties.
 

@@ -45,9 +45,36 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   (`datasets/labelled-v1`, regenerable via
   `scripts/build_labelled_set.py`) and `docs/models/` model cards
   document acquisition-by-checksum without bundling weights.
+- CI coverage now measures every platform package plus the Home
+  Assistant component and enforces published per-package thresholds
+  (`scripts/check_coverage.py`, table in README_TESTING.md); the run
+  summary shows coverage vs threshold per package.
+- Plate privacy lifecycle: `plate_history_enabled` (opt-in, default
+  off) and `plate_retention_days` (default 30, `0` = keep forever) in
+  Settings → Privacy; `PlateStore` gains `purge_before()` /
+  `delete_one()` / `clear_all()` with a startup + daily scheduled
+  purge; three explicit services — `plate_delete`, `plate_clear`,
+  `plate_export` — for individual removal, full wipe (works even while
+  history is disabled) and JSON export. Tests cover expiry, deletion,
+  restart recovery and zero retention while disabled.
+
+### Changed
+
+- **Plate history is now opt-in.** `plate_analyzer` still reads plates,
+  but nothing is written to the local registry until *Plate history*
+  is enabled in Settings → Privacy (default off, previous behaviour
+  stored every reading). Existing rows stay visible only while enabled
+  and can always be removed with the new `plate_clear` service.
 
 ### Fixed
 
+- Documentation now matches the code: `docs/security.md` describes the
+  reader/writer/admin token registry (with tenant isolation, OIDC,
+  per-token quotas and distributed identity explicitly deferred),
+  `docs/api.md`/`docs/operations.md` no longer imply a Redis-backed
+  rate limiter ships, ADR-002's README row and consequences reflect the
+  shipped role registry, and the vision-api module docstring no longer
+  lists RBAC as deferred.
 - Detection: `unletterbox_cxcywh` treated model-space box *centers*
   as top-left corners, shifting every real-model box by half its size;
   boxes now convert center→corner per the `BoundingBox` contract.

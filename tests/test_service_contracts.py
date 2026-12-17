@@ -29,6 +29,9 @@ EXPECTED_SERVICES = frozenset(
         "announce",
         "plate_analyzer",
         "get_plate_history",
+        "plate_delete",
+        "plate_clear",
+        "plate_export",
     }
 )
 
@@ -42,6 +45,9 @@ EXPECTED_RESPONSE_ONLY = frozenset(
         "get_events",
         "plate_analyzer",
         "get_plate_history",
+        "plate_delete",
+        "plate_clear",
+        "plate_export",
     }
 )
 
@@ -117,6 +123,9 @@ class TestServicesYamlContract:
         assert {"provider", "camera"} <= required["announce"]
         assert {"provider", "camera"} <= required["plate_analyzer"]
         assert required["get_plate_history"] == set()
+        assert required["plate_delete"] == {"plate"}
+        assert required["plate_clear"] == set()
+        assert required["plate_export"] == set()
 
 
 class TestIconParity:

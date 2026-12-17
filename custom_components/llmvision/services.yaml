@@ -804,3 +804,21 @@ get_plate_history:
       selector:
         number:
           min: 1
+plate_delete:
+  name: Delete Plate
+  description: Explicitly remove one remembered license plate from the registry
+  fields:
+    plate:
+      name: Plate
+      required: true
+      description: 'Plate to delete (e.g. ABC123).'
+      example: 'ABC123'
+      selector:
+        text:
+          multiline: false
+plate_clear:
+  name: Clear Plate History
+  description: Explicitly wipe every remembered license plate (works even when history is disabled)
+plate_export:
+  name: Export Plate History
+  description: Explicitly export all remembered license plates as JSON
