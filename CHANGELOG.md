@@ -26,6 +26,15 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   Home Assistant itself) while ONNX runtimes stay out, and CI installs
   the exact artifact into a clean Home Assistant environment to prove
   it.
+- Video path: `POST /api/v1/media` accepts video clips (magic-byte
+  sniffing, FFmpeg validation, duration/stream/size caps) and
+  `task=detect` jobs sample them with bounded FFmpeg (1 fps, first 64
+  frames, ≤1280 px) through one tracker session per clip — detections
+  gain `ts` (seconds from clip start) and per-frame ids. A reconnecting
+  RTSP source adapter and sequential `SourceSession` ship alongside a
+  new `python -m vision_api rtsp` role that prints timestamped,
+  tracked detections as JSON lines; Docker images now include FFmpeg,
+  and `VISION_MEDIA_MAX_DURATION_SECONDS` caps upload duration.
 
 ### Fixed
 

@@ -1,9 +1,11 @@
 """Composition root: wire the platform from environment variables.
 
-One image, two roles (blueprint §9.3 local-only deployment):
+One image, three roles (blueprint §9.3 local-only deployment):
 
 - ``python -m vision_api serve``  → the FastAPI application (uvicorn)
 - ``python -m vision_api worker`` → the analysis worker loop
+- ``python -m vision_api rtsp``   → sample an RTSP stream and print
+  timestamped detections as JSON lines (one line per frame, in order)
 
 Both roles share one data directory (SQLite + media) via the same stores;
 cross-process access is coordinated by SQLite's own locking and the
@@ -31,12 +33,16 @@ Environment:
 - ``VISION_DETECTION_LABELS``  comma-separated class names
 - ``VISION_DETECTION_INPUT_SIZE``  e.g. ``320`` (from the model if unset)
 - ``VISION_DETECTION_CONF``    confidence threshold (default 0.35)
+- ``VISION_MEDIA_MAX_DURATION_SECONDS``  video upload duration cap
+                            (default 300; video uploads also require
+                            FFmpeg on PATH)
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import time
@@ -155,12 +161,24 @@ def build_worker_from_env(env: Mapping[str, str] | None = None) -> AnalysisWorke
     """Wire the analysis worker (shared data directory with the API)."""
     resolved = _env(env)
     jobs, events, audit, media = _build_stores(resolved)
+    detector = _build_detector(resolved)
+    # Video jobs get one fresh pipeline (and ByteTracker) per clip when
+    # a model is configured: track ids stay session-scoped (step 4).
+    factory = None
+    if detector is not None:
+
+        def factory(detector=detector):
+            from vision_detect import ByteTracker, DetectionPipeline
+
+            return DetectionPipeline(detector.detector, tracker=ByteTracker())
+
     return AnalysisWorker(
         engine=_build_engine(resolved),
         jobs=jobs,
         events=events,
         media=media,
-        detector=_build_detector(resolved),
+        detector=detector,
+        detector_factory=factory,
         audit=audit,
     )
 
@@ -189,6 +207,9 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
     media_max_total_bytes = int(
         resolved.get("VISION_MEDIA_MAX_TOTAL_BYTES") or 512 * 1024 * 1024
     )
+    media_max_duration_seconds = int(
+        resolved.get("VISION_MEDIA_MAX_DURATION_SECONDS") or 300
+    )
 
     return create_app(
         worker=build_worker_from_env(resolved),
@@ -202,6 +223,7 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
         media=media,
         media_max_bytes=media_max_bytes,
         media_max_total_bytes=media_max_total_bytes,
+        media_max_duration_seconds=media_max_duration_seconds,
     )
 
 
@@ -249,19 +271,96 @@ async def worker_loop(
     return processed
 
 
+async def run_rtsp(
+    url: str,
+    *,
+    fps: float = 1.0,
+    max_frames: int = 60,
+    source_id: str = "rtsp",
+    transport: str = "tcp",
+) -> int:
+    """Sample an RTSP stream and print timestamped detections as JSON lines.
+
+    One line per analyzed frame, in order — each carries the frame
+    index, its ``ts`` (seconds from session start) and the detections
+    with track ids from this source's persistent pipeline session.
+    Requires ``VISION_DETECTION_MODEL`` (the same detector env as the
+    worker role). Returns the number of frames analyzed.
+    """
+    pipeline = _build_detector(_env(None))
+    if pipeline is None:
+        raise RuntimeError("rtsp role requires VISION_DETECTION_MODEL to be set")
+    from vision_core.sources import RTSPSource, SourceSession
+
+    source = RTSPSource(url, fps=fps, transport=transport)
+
+    def _emit(frame, detections) -> None:
+        print(
+            json.dumps(
+                {
+                    "source": source_id,
+                    "frame": frame.index,
+                    "ts": round(frame.ts, 3),
+                    "detections": [d.model_dump() for d in detections],
+                }
+            ),
+            flush=True,
+        )
+
+    session = SourceSession(
+        source_id=source_id, detect=pipeline.detect, on_frame=_emit
+    )
+    try:
+        summary = await session.run(source.frames(), max_frames=max_frames)
+    finally:
+        await source.close()
+    logger.info(
+        "rtsp session done: %s frames, %s detections (%s)",
+        summary.frames,
+        summary.detections,
+        summary.stopped,
+    )
+    return summary.frames
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="vision_api")
     parser.add_argument(
-        "role", choices=("serve", "worker"), help="HTTP API or analysis worker"
+        "role",
+        choices=("serve", "worker", "rtsp"),
+        help="HTTP API, analysis worker, or RTSP sampling",
     )
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--url", default="", help="rtsp:// URL (role=rtsp)")
+    parser.add_argument(
+        "--fps", type=float, default=1.0, help="sampling rate (role=rtsp)"
+    )
+    parser.add_argument(
+        "--max-frames", type=int, default=60, help="stop after N frames (role=rtsp)"
+    )
+    parser.add_argument(
+        "--source-id", default="rtsp", help="source identity in output (role=rtsp)"
+    )
     args = parser.parse_args(argv)
 
     if args.role == "serve":
         import uvicorn
 
         uvicorn.run(build_app_from_env(), host=args.host, port=args.port)
+        return
+
+    if args.role == "rtsp":
+        if not args.url:
+            parser.error("--url is required for role=rtsp")
+        asyncio.run(
+            run_rtsp(
+                args.url,
+                fps=args.fps,
+                max_frames=args.max_frames,
+                source_id=args.source_id,
+            )
+        )
         return
 
     worker = build_worker_from_env()

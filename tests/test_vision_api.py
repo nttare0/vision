@@ -338,6 +338,7 @@ class TestEventDetections:
             confidence=0.88,
             bbox=BoundingBox(x=0.25, y=0.5, width=0.2, height=0.25),
             track_id="t-3",
+            ts=1.25,
         )
         await env.events.add(
             Event(
@@ -365,6 +366,7 @@ class TestEventDetections:
                 "confidence": 0.88,
                 "bbox": {"x": 0.25, "y": 0.5, "width": 0.2, "height": 0.25},
                 "track_id": "t-3",
+                "ts": 1.25,
             }
         ]
         assert body["metrics"]["count.person"] == 1
@@ -563,6 +565,92 @@ class TestMediaUpload:
         assert body["bytes"] == len(data)
         assert body["content_type"] == "image/png"
         assert await env.media.get(body["asset_ref"]) == data
+
+    # -------- video uploads (roadmap step 4) -------- #
+    @staticmethod
+    def _mp4() -> bytes:
+        """Minimal ISO-BMFF magic — enough for sniff_media; content is fake."""
+        return b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64
+
+    async def test_video_upload_validated_and_stored(self, env, tmp_path, monkeypatch):
+        from fake_ffmpeg import install_fake_ffmpeg
+
+        install_fake_ffmpeg(tmp_path, monkeypatch)
+        data = self._mp4()
+        r = await env.client.post(
+            "/api/v1/media",
+            content=data,
+            headers={**_auth(), "Content-Type": "video/mp4"},
+        )
+        assert r.status_code == 201
+        body = r.json()
+        assert body["asset_ref"].endswith(".mp4")
+        assert body["content_type"] == "video/mp4"
+        assert await env.media.get(body["asset_ref"]) == data
+
+    async def test_video_upload_requires_ffmpeg(self, env, tmp_path, monkeypatch):
+        monkeypatch.setenv("PATH", str(tmp_path))  # no ffmpeg anywhere
+        r = await env.client.post(
+            "/api/v1/media", content=self._mp4(), headers=_auth()
+        )
+        assert r.status_code == 415
+        assert "FFmpeg" in r.json()["detail"]
+
+    async def test_video_duration_cap_rejects_long_clips(
+        self, env, tmp_path, monkeypatch
+    ):
+        from fake_ffmpeg import install_fake_ffmpeg
+
+        install_fake_ffmpeg(tmp_path, monkeypatch)
+        monkeypatch.setenv(
+            "FAKE_FFPROBE_JSON",
+            '{"format": {"duration": "30.0"}, '
+            '"streams": [{"codec_type": "video", "codec_name": "h264"}]}',
+        )
+        app = create_app(
+            worker=env.worker,
+            jobs=env.jobs,
+            events=env.events,
+            api_token=TOKEN,
+            media=env.media,
+            media_max_duration_seconds=10,
+        )
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        )
+        r = await client.post(
+            "/api/v1/media", content=self._mp4(), headers=_auth()
+        )
+        assert r.status_code == 413
+        assert "duration" in r.json()["detail"]
+        await client.aclose()
+
+    async def test_corrupt_video_rejected(self, env, tmp_path, monkeypatch):
+        from fake_ffmpeg import install_fake_ffmpeg
+
+        install_fake_ffmpeg(tmp_path, monkeypatch)
+        monkeypatch.setenv("FAKE_FFPROBE_MODE", "fail")
+        r = await env.client.post(
+            "/api/v1/media", content=self._mp4(), headers=_auth()
+        )
+        assert r.status_code == 400
+        assert "unreadable video" in r.json()["detail"]
+
+    async def test_video_without_video_stream_rejected(
+        self, env, tmp_path, monkeypatch
+    ):
+        from fake_ffmpeg import install_fake_ffmpeg
+
+        install_fake_ffmpeg(tmp_path, monkeypatch)
+        monkeypatch.setenv(
+            "FAKE_FFPROBE_JSON",
+            '{"format": {"duration": "2.0"}, "streams": [{"codec_type": "audio"}]}',
+        )
+        r = await env.client.post(
+            "/api/v1/media", content=self._mp4(), headers=_auth()
+        )
+        assert r.status_code == 415
+        assert "no video stream" in r.json()["detail"]
 
     async def test_upload_feeds_a_job_end_to_end(self, env):
         up = await env.client.post(
