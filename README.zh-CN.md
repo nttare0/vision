@@ -12,6 +12,8 @@
   ·
   <a href="#快速开始">快速开始</a>
   ·
+  <a href="#服务">服务</a>
+  ·
   <a href="#blueprint-自动化蓝图">Blueprint 自动化蓝图</a>
   ·
   <a href="#资源">资源</a>
@@ -25,7 +27,7 @@
 
 ## 功能
 
-- 支持 OpenRouter、OpenAI、Anthropic、Google Gemini、AWS Bedrock、Azure、Groq、[Ollama](https://ollama.com/)、[Open WebUI](https://github.com/open-webui/open-webui)、[LocalAI](https://github.com/mudler/LocalAI)，以及任何兼容 OpenAI 接口格式的提供商。
+- 支持 OpenRouter、OpenAI、Anthropic、Google Gemini、AWS Bedrock、Azure、Groq、Mistral、[Ollama](https://ollama.com/)、[Open WebUI](https://github.com/open-webui/open-webui)、[LocalAI](https://github.com/mudler/LocalAI)，以及任何兼容 OpenAI 接口格式的提供商。
 - 可以根据你的提示词回答问题，或描述图片、视频文件、实时摄像头画面和 Frigate 事件。
 - 可以记住人物、宠物和物体，为之后的分析提供上下文。
 - 可以保存摄像头事件时间线，让你在仪表盘上查看发生了什么，也可以让 Home Assistant Assist 查询这些事件。
@@ -47,6 +49,25 @@
 7. 点击 `Add Entry` 添加第一个 AI 提供商。
 
 详细安装说明和文档见：[文档目录](https://github.com/nttare0/vision/tree/main/docs)。
+
+## 服务
+
+| 服务 | 用途 |
+|---|---|
+| `llmvision.image_analyzer` | 分析图片或摄像头快照 |
+| `llmvision.video_analyzer` | 分析视频文件（帧采样） |
+| `llmvision.stream_analyzer` | 分析实时视频流窗口 |
+| `llmvision.data_analyzer` | 回答传感器 / 实体数据相关问题 |
+| `llmvision.create_event` | 向时间线写入事件 |
+| `llmvision.get_events` | 读取时间线事件 |
+| `llmvision.announce` | 分析摄像头画面并通过 TTS 播报结果 |
+| `llmvision.plate_analyzer` | 从摄像头画面识别车牌并记忆 |
+| `llmvision.get_plate_history` | 列出已记忆的车牌 |
+| `llmvision.plate_delete` | 删除一条车牌记录 |
+| `llmvision.plate_clear` | 清空整个车牌库（历史功能关闭时也可用） |
+| `llmvision.plate_export` | 将所有车牌导出为 JSON |
+
+完整输入格式见：[`custom_components/llmvision/services.yaml`](custom_components/llmvision/services.yaml)。
 
 ## Blueprint 自动化蓝图
 
