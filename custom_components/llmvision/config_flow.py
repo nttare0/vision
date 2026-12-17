@@ -38,6 +38,10 @@ from .const import (
     CONF_AZURE_DEPLOYMENT,
     CONF_CUSTOM_OPENAI_ENDPOINT,
     CONF_RETENTION_TIME,
+    CONF_PLATE_HISTORY_ENABLED,
+    CONF_PLATE_RETENTION_DAYS,
+    DEFAULT_PLATE_HISTORY_ENABLED,
+    DEFAULT_PLATE_RETENTION_DAYS,
     CONF_TIMELINE_LANGUAGE,
     CONF_FALLBACK_PROVIDER,
     CONF_MEMORY_PATHS,
@@ -1456,6 +1460,30 @@ class llmvisionConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     ),
                     {"collapsed": True},
                 ),
+                vol.Optional("privacy_section"): section(
+                    vol.Schema(
+                        {
+                            vol.Optional(
+                                CONF_PLATE_HISTORY_ENABLED,
+                                default=DEFAULT_PLATE_HISTORY_ENABLED,
+                            ): selector({"boolean": {}}),
+                            vol.Optional(
+                                CONF_PLATE_RETENTION_DAYS,
+                                default=DEFAULT_PLATE_RETENTION_DAYS,
+                            ): selector(
+                                {
+                                    "number": {
+                                        "min": 0,
+                                        "max": 3650,
+                                        "step": 1,
+                                        "mode": "box",
+                                    }
+                                }
+                            ),
+                        }
+                    ),
+                    {"collapsed": True},
+                ),
                 vol.Optional("memory_section"): section(
                     vol.Schema(
                         {
@@ -1504,6 +1532,14 @@ class llmvisionConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 # CONF_TIMELINE_TODAY_SUMMARY: self.init_info.get(CONF_TIMELINE_TODAY_SUMMARY, False),
                 # CONF_TIMELINE_SUMMARY_PROMPT: self.init_info.get(
                 #     CONF_TIMELINE_SUMMARY_PROMPT, DEFAULT_SUMMARY_PROMPT),
+            },
+            "privacy_section": {
+                CONF_PLATE_HISTORY_ENABLED: self.init_info.get(
+                    CONF_PLATE_HISTORY_ENABLED, DEFAULT_PLATE_HISTORY_ENABLED
+                ),
+                CONF_PLATE_RETENTION_DAYS: self.init_info.get(
+                    CONF_PLATE_RETENTION_DAYS, DEFAULT_PLATE_RETENTION_DAYS
+                ),
             },
             "memory_section": {
                 CONF_MEMORY_PATHS: self.init_info.get(CONF_MEMORY_PATHS),

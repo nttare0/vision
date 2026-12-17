@@ -45,6 +45,22 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   (`datasets/labelled-v1`, regenerable via
   `scripts/build_labelled_set.py`) and `docs/models/` model cards
   document acquisition-by-checksum without bundling weights.
+- Plate privacy lifecycle: `plate_history_enabled` (opt-in, default
+  off) and `plate_retention_days` (default 30, `0` = keep forever) in
+  Settings → Privacy; `PlateStore` gains `purge_before()` /
+  `delete_one()` / `clear_all()` with a startup + daily scheduled
+  purge; three explicit services — `plate_delete`, `plate_clear`,
+  `plate_export` — for individual removal, full wipe (works even while
+  history is disabled) and JSON export. Tests cover expiry, deletion,
+  restart recovery and zero retention while disabled.
+
+### Changed
+
+- **Plate history is now opt-in.** `plate_analyzer` still reads plates,
+  but nothing is written to the local registry until *Plate history*
+  is enabled in Settings → Privacy (default off, previous behaviour
+  stored every reading). Existing rows stay visible only while enabled
+  and can always be removed with the new `plate_clear` service.
 
 ### Fixed
 
