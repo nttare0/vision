@@ -65,6 +65,11 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The Mistral provider is now selectable in the config flow. Its
+  step, provider class, endpoint and default model shipped earlier
+  but stayed behind a stale "enable in 1.8.0" TODO after 1.8.0
+  released; both registrations are now live and the provider-step
+  form test covers it.
 - **Plate history is now opt-in.** `plate_analyzer` still reads plates,
   but nothing is written to the local registry until *Plate history*
   is enabled in Settings → Privacy (default off, previous behaviour

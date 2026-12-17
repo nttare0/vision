@@ -354,6 +354,7 @@ class TestProviderSteps:
             ("ollama", "Ollama"),
             ("openwebui", "OpenWebUI"),
             ("openrouter", "OpenRouter"),
+            ("mistral", "Mistral"),
         ],
     )
     async def test_provider_steps_show_form_without_input(
