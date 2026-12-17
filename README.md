@@ -38,7 +38,7 @@ It is the engine behind use cases like:
 - **Timeline & calendar** — store events with snapshots, query them, and view them as a Home Assistant calendar
 - **Structured output** — request schema-validated JSON from capable models
 - **Fully UI-configured** — no YAML required (config flow)
-- **Platform packages** — headless API and analysis worker, an offline edge agent, and traffic, retail and industrial analysis modules on one event schema, with LLM-assisted shelf and equipment audits
+- **Platform packages** — headless API and analysis worker, an offline edge agent, and traffic, retail and industrial analysis modules on one event schema, with LLM-assisted shelf and equipment audits; bounded FFmpeg video sampling and RTSP frame streaming with per-source tracking
 
 ## Installation
 
