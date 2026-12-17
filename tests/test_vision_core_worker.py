@@ -248,7 +248,7 @@ class TestIdempotencyAndRecovery:
         assert done.attempts == 2
 
     async def test_event_id_is_deterministic_per_request(self, tmp_path):
-        worker = _worker(tmp_path, MockProvider())
+        _worker(tmp_path, MockProvider())  # side effects only
         request = _request()
         result = AnalysisResult(
             request_id=request.request_id,
@@ -292,7 +292,6 @@ class TestErrorCategory:
 
 class TestCrashRecoveryAndBackoff:
     async def test_recover_stale_dead_letters_exhausted_jobs(self, tmp_path):
-        from datetime import datetime
 
         from vision_contracts import AnalysisJob
 
@@ -364,7 +363,6 @@ class TestDetectPath:
     async def test_detect_task_runs_locally_without_provider(self, tmp_path):
         from unittest.mock import AsyncMock
 
-        from vision_contracts import BoundingBox, Detection
 
         media = LocalMediaStorage(tmp_path / "media")
         await media.put("asset://frames/f.png", _png_bytes())

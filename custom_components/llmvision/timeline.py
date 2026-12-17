@@ -2,7 +2,8 @@ import aiosqlite
 import shutil
 import datetime
 import uuid
-import os, re
+import os
+import re
 import json
 import asyncio
 from .const import DOMAIN, CONF_RETENTION_TIME, CONF_TIMELINE_LANGUAGE
@@ -214,7 +215,7 @@ class Timeline:
 
         # Path to the JSON file where events are stored
         self._db_path = os.path.join(self.hass.config.path("llmvision"), "events.db")
-        self._media_path = f"/media/llmvision/snapshots"
+        self._media_path = "/media/llmvision/snapshots"
         os.makedirs(os.path.dirname(self._db_path), exist_ok=True)
         os.makedirs(self._media_path, exist_ok=True)
 
@@ -738,7 +739,7 @@ class Timeline:
                     # Label filter
                     if labels:
                         label_name = (row[8] or "").lower()
-                        if label_name not in [l.lower() for l in labels]:
+                        if label_name not in [name.lower() for name in labels]:
                             continue
 
                     # Range overlap filter

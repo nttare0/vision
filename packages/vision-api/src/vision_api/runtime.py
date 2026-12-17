@@ -47,7 +47,7 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Mapping
 
 from vision_core import AnalysisWorker, VisionEngine
 from vision_core.providers import (

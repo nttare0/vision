@@ -16,7 +16,7 @@ for p in (str(CONTRACTS_SRC), str(CORE_SRC), str(RETAIL_SRC), str(INDUSTRIAL_SRC
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from vision_contracts import Region, Severity  # noqa: E402
+from vision_contracts import Severity  # noqa: E402
 from vision_core import ProviderRouter, VisionEngine  # noqa: E402
 from vision_core.providers import MockProvider  # noqa: E402
 from vision_industrial import (  # noqa: E402

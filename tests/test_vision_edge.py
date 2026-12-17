@@ -5,7 +5,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EDGE_SRC = REPO_ROOT / "packages" / "vision-edge" / "src"

@@ -1,9 +1,7 @@
 """Unit tests for calendar.py module."""
 import pytest
 import datetime
-import os
-import asyncio
-from unittest.mock import Mock, patch, AsyncMock, MagicMock
+from unittest.mock import Mock, patch, AsyncMock
 from homeassistant.components.calendar import CalendarEvent
 
 

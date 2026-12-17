@@ -11,16 +11,14 @@ across frames.
 from __future__ import annotations
 
 import asyncio
-import io
 from pathlib import Path
 
 import pytest
-from PIL import Image
 
 from fake_ffmpeg import ffmpeg_invocations, install_fake_ffmpeg, jpeg_bytes
 from vision_contracts import BoundingBox, Detection
 from vision_core.media.ffmpeg import FFmpegError, SampledFrame
-from vision_core.sources import RTSPSource, SessionSummary, SourceSession
+from vision_core.sources import RTSPSource, SourceSession
 
 URL = "rtsp://camera.example/stream1"
 

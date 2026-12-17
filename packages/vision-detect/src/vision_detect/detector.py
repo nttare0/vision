@@ -5,7 +5,6 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-import numpy as np
 from PIL import Image
 
 from vision_contracts import BoundingBox, Detection
