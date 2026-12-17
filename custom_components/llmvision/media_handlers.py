@@ -70,7 +70,9 @@ class MediaProcessor:
         )
 
     def _convert_to_rgb(self, img):
-        if img.mode == "RGBA" or img.format == "GIF":
+        # JPEG only encodes L/RGB: palette (P), alpha (RGBA/LA) and other
+        # modes raise OSError on save, so convert anything else.
+        if img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
         return img
 
@@ -342,6 +344,7 @@ class MediaProcessor:
                 with await self.hass.loop.run_in_executor(
                     None, Image.open, io.BytesIO(frame_data)
                 ) as img:
+                    img = self._convert_to_rgb(img)
                     current_frame_gray = np.array(img.convert("L"))
 
                     if previous_frame is not None:
@@ -590,7 +593,12 @@ class MediaProcessor:
                     filename = ""
 
                     if include_filename:
-                        filename = image_path.split("/")[-1].split(".")[-2]
+                        basename = image_path.split("/")[-1]
+                        filename = (
+                            basename.rsplit(".", 1)[0]
+                            if "." in basename
+                            else basename
+                        )
 
                     image_data = await self.resize_image(
                         target_width=target_width, image_path=image_path
@@ -616,6 +624,7 @@ class MediaProcessor:
         target_width=640,
         include_filename=False,
         expose_images=False,
+        ffmpeg_timeout=300,
     ):
         try:
             video_path = video_path.strip()
@@ -693,7 +702,6 @@ class MediaProcessor:
                 ffmpeg_stderr = None
 
                 ffmpeg_start = time.monotonic_ns()
-                ffmpeg_timeout = 300  # seconds
 
                 _LOGGER.debug(
                     f"Running FFMPEG to create keyframes: {' '.join(ffmpeg_cmd)}"
@@ -727,7 +735,6 @@ class MediaProcessor:
                     error_output = None
 
                 ffmpeg_start = time.monotonic_ns()
-                ffmpeg_timeout = 300  # seconds
 
                 _LOGGER.debug(
                     f"Running FFMPEG to create keyframes: {' '.join(ffmpeg_cmd)}"
@@ -758,6 +765,7 @@ class MediaProcessor:
                     start = eoi + 2
                 return frames, data[start:]
 
+            ffmpeg_timed_out = False
             try:
                 per_read_timeout = 30  # seconds
                 # Ensure stdout is readable
@@ -815,7 +823,9 @@ class MediaProcessor:
                             continue
                         if frame_counter >= max_frames:
                             break
-                await ffmpeg_process.wait()
+                await asyncio.wait_for(
+                    ffmpeg_process.wait(), timeout=ffmpeg_timeout
+                )
 
                 if (
                     error_output == asyncio.subprocess.PIPE
@@ -827,11 +837,22 @@ class MediaProcessor:
                         ffmpeg_stderr = None
 
             except asyncio.TimeoutError:
-                _LOGGER.info(
-                    f"FFmpeg failed to process video within {ffmpeg_timeout} seconds"
+                _LOGGER.warning(
+                    f"FFmpeg exceeded {ffmpeg_timeout} seconds; "
+                    f"terminating pid={ffmpeg_process.pid}"
                 )
-                if ffmpeg_process.returncode is not None:
+                # returncode is None while the process is still alive — that
+                # is exactly the case that must be terminated (the old check
+                # was inverted and let hung ffmpeg processes leak).
+                if ffmpeg_process.returncode is None:
                     ffmpeg_process.terminate()
+                    try:
+                        await asyncio.wait_for(
+                            ffmpeg_process.wait(), timeout=5
+                        )
+                    except asyncio.TimeoutError:
+                        ffmpeg_process.kill()
+                ffmpeg_timed_out = True
 
             _LOGGER.debug(
                 f"FFmpeg process finished with return code {ffmpeg_process.returncode}"
@@ -843,6 +864,11 @@ class MediaProcessor:
                     os.remove(temp_file_path)
                 except Exception:
                     pass
+
+            if ffmpeg_timed_out:
+                raise ServiceValidationError(
+                    f"FFmpeg exceeded {ffmpeg_timeout} seconds"
+                )
 
             if ffmpeg_process.returncode != 0:
                 msg = f"FFmpeg failed with return code {ffmpeg_process.returncode}"
@@ -924,8 +950,9 @@ class MediaProcessor:
     ):
         """Wrapper for client.add_frame for videos"""
 
-        if not video_paths:
-            video_paths = []
+        # Copy: frigate event urls are appended below and must not leak
+        # back into the caller's list.
+        video_paths = list(video_paths or [])
 
         base_url = get_url(self.hass)
 
