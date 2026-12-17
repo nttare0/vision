@@ -8,6 +8,12 @@
     "integration_type": "service",
     "iot_class": "cloud_polling",
     "issue_tracker": "https://github.com/nttare0/vision/issues",
-    "requirements": ["boto3>=1.37.1", "aiosqlite>=0.21.0", "aiofile>=3.9.0"],
+    "requirements": [
+        "boto3>=1.37.1",
+        "aiosqlite>=0.21.0",
+        "aiofile>=3.9.0",
+        "pydantic>=2.6,<3",
+        "numpy>=1.26"
+    ],
     "version": "1.8.0"
 }
