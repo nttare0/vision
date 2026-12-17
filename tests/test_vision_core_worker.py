@@ -543,3 +543,140 @@ def test_error_category_maps_every_exception_class():
     ]
     for exc, expected in cases:
         assert error_category(exc) == expected, type(exc).__name__
+
+
+def _mp4_bytes() -> bytes:
+    """Minimal ISO-BMFF magic — enough for sniff_media; content is fake."""
+    return b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64
+
+
+class TestVideoDetectPath:
+    """Video jobs: bounded FFmpeg sampling, ordered frames, session state
+    (roadmap step 4). Uses the fake ffmpeg from tests/fake_ffmpeg.py."""
+
+    def _pipeline(self):
+        try:
+            import onnxruntime  # noqa: F401
+            import scipy  # noqa: F401
+            from vision_detect import ByteTracker, DetectionPipeline, OnnxDetector
+        except ImportError:
+            pytest.skip("vision-detect dependencies not installed")
+        return DetectionPipeline(
+            OnnxDetector(
+                REPO_ROOT / "tests" / "fixtures" / "toy_yolo.onnx",
+                labels=["person", "car", "dog"],
+            ),
+            tracker=ByteTracker(),
+        )
+
+    def _video_worker(self, tmp_path, *, with_factory: bool = True):
+        from unittest.mock import AsyncMock
+
+        engine = VisionEngine(
+            ProviderRouter(MockProvider(text="should not run")), default_model="mock"
+        )
+        engine.analyze = AsyncMock(side_effect=AssertionError("VLM must not run"))
+        events = SqliteEventRepository(tmp_path / "events.db")
+        media = LocalMediaStorage(tmp_path / "media")
+        worker = AnalysisWorker(
+            engine=engine,
+            jobs=SqliteJobStore(tmp_path / "jobs.db"),
+            events=events,
+            media=media,
+            detector=self._pipeline(),
+            detector_factory=(lambda: self._pipeline()) if with_factory else None,
+        )
+        return worker, events, media, engine
+
+    async def _submit_and_run(self, worker, media, ref: str, task: str = "detect"):
+        await media.put(ref, _mp4_bytes())
+        await worker.submit(_request(task=task, media=[ref], prompt=""))
+        return await worker.run_once()
+
+    async def test_video_job_orders_frames_timestamps_and_tracks(
+        self, tmp_path, monkeypatch
+    ):
+        from fake_ffmpeg import install_fake_ffmpeg, jpeg_bytes
+
+        install_fake_ffmpeg(
+            tmp_path, monkeypatch, jpeg=jpeg_bytes((640, 480), (10, 20, 30))
+        )
+        monkeypatch.setenv("FAKE_FFMPEG_FRAMES", "3")
+        worker, events, media, engine = self._video_worker(tmp_path)
+        job = await self._submit_and_run(worker, media, "asset://uploads/clip.mp4")
+        assert job is not None and job.status is JobStatus.SUCCEEDED
+        event = await events.get(job.event_id)
+        assert event is not None
+        assert event.detections, "toy model must detect on the fixture frames"
+        # Frame ids: namespaced per request, one group per sampled frame.
+        rid = job.payload and job.payload.get("request_id")
+        frame_ids = {d.frame_id for d in event.detections}
+        assert frame_ids == {f"{rid}:f{i:04d}" for i in range(3)}
+        # Timestamps: seconds from clip start, one value per frame group.
+        ts_by_frame = {}
+        for d in event.detections:
+            ts_by_frame.setdefault(d.frame_id, set()).add(d.ts)
+        assert ts_by_frame == {
+            f"{rid}:f0000": {0.0},
+            f"{rid}:f0001": {1.0},
+            f"{rid}:f0002": {2.0},
+        }
+        # Track ids survive across frames (static scene → same objects).
+        by_frame = {
+            fid: [d.track_id for d in event.detections if d.frame_id == fid]
+            for fid in frame_ids
+        }
+        first = by_frame[f"{rid}:f0000"]
+        assert all(t is not None for t in first)
+        for fid, ids in by_frame.items():
+            assert ids == first, fid
+        # Sampling metadata rides in result data.
+        assert event.summary.startswith("detected:")
+        engine.analyze.assert_not_awaited()
+        # Annotated frame (the frame with most detections) stored too.
+        annotated = [r for r in event.asset_refs if r.startswith("asset://annotated/")]
+        assert len(annotated) == 1
+
+    async def test_video_job_gets_a_fresh_tracker_per_job(self, tmp_path, monkeypatch):
+        from fake_ffmpeg import install_fake_ffmpeg, jpeg_bytes
+
+        install_fake_ffmpeg(
+            tmp_path, monkeypatch, jpeg=jpeg_bytes((640, 480), (10, 20, 30))
+        )
+        monkeypatch.setenv("FAKE_FFMPEG_FRAMES", "3")
+        worker, events, media, _ = self._video_worker(tmp_path, with_factory=True)
+        first = await self._submit_and_run(worker, media, "asset://uploads/a.mp4")
+        second = await self._submit_and_run(worker, media, "asset://uploads/b.mp4")
+        assert first is not None and first.status is JobStatus.SUCCEEDED
+        assert second is not None and second.status is JobStatus.SUCCEEDED
+        ev1 = await events.get(first.event_id)
+        ev2 = await events.get(second.event_id)
+        ids1 = {d.track_id for d in ev1.detections}
+        ids2 = {d.track_id for d in ev2.detections}
+        # A fresh session-scoped tracker restarts numbering: without the
+        # factory the shared tracker would continue past job one's ids.
+        assert min(int(i) for i in ids1 if i) == 1
+        assert min(int(i) for i in ids2 if i) == 1
+
+    async def test_video_job_without_ffmpeg_fails_without_retry(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setenv("PATH", str(tmp_path))  # no ffmpeg anywhere
+        worker, _, media, _ = self._video_worker(tmp_path)
+        job = await self._submit_and_run(worker, media, "asset://uploads/clip.mp4")
+        assert job is not None
+        assert job.status is JobStatus.FAILED
+        assert job.error_category == "invalid_request"  # FFmpegError ⊂ MediaError
+        assert job.attempts == 1  # not retryable — no backoff loop
+
+    async def test_vlm_path_rejects_video_asset(self, tmp_path):
+        worker, _, media, engine = self._video_worker(tmp_path)
+        await media.put("asset://uploads/clip.mp4", _mp4_bytes())
+        await worker.submit(
+            _request(task="describe_media", media=["asset://uploads/clip.mp4"])
+        )
+        job = await worker.run_once()
+        assert job is not None
+        assert job.status is JobStatus.FAILED
+        assert job.error_category == "invalid_request"
+        engine.analyze.assert_not_awaited()

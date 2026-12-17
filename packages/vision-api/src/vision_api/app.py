@@ -9,7 +9,7 @@ Implements the core of blueprint §8 (API design):
 - ``GET  /api/v1/events/{event_id}`` → single event
 - ``POST /api/v1/events`` → edge sync ingest, idempotent by event ID
 - ``GET  /api/v1/analysis-jobs`` → list jobs (optional status filter)
-- ``POST /api/v1/media`` → upload image bytes → scoped ``asset://`` ref
+- ``POST /api/v1/media`` → upload image or video bytes → scoped ``asset://`` ref
 - ``GET  /api/v1/media?uri=…`` → fetch a stored asset (auth required)
 - ``GET  /api/v1/health`` → probe-safe component status and queue depth
 - ``GET  /api/v1/audit`` → audit trail (rejections and submissions)
@@ -32,7 +32,10 @@ import io
 import logging
 import math
 import mimetypes
+import os
 import secrets
+import shutil
+import tempfile
 import time
 import uuid
 from datetime import datetime
@@ -51,7 +54,9 @@ from vision_contracts import (
     JobStatus,
     Provenance,
     Severity,
+    sniff_media,
 )
+from vision_core.media.ffmpeg import FFmpegError, probe_video
 from vision_core.storage import EventFilter, EventRepository, JobStore, MediaStorageError
 from vision_core.worker import AnalysisWorker
 
@@ -327,6 +332,36 @@ def _decode_image_format(data: bytes) -> str:
     return image_format
 
 
+def _probe_video_upload(data: bytes, suffix: str, max_duration: float) -> None:
+    """Validate an uploaded clip in a private temp file (roadmap step 4).
+
+    The bytes go to a 0600 ``mkstemp`` file, ffprobe confirms a readable
+    container with a real video stream, the duration cap is enforced,
+    and the file is always deleted — never a predictable path, never a
+    leftover. Raises ``ValueError`` with a message the endpoint maps to
+    400 (corrupt), 415 (no video stream) or 413 (too long).
+    """
+    fd, path = tempfile.mkstemp(suffix=f".{suffix or 'mp4'}", prefix="vision-upload-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        try:
+            info = probe_video(path)
+        except FFmpegError as exc:
+            raise ValueError(str(exc)) from exc
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    if not info.has_video_stream:
+        raise ValueError("video has no video stream")
+    if info.duration and info.duration > max_duration:
+        raise ValueError(
+            f"video duration {info.duration:.1f}s exceeds limit {max_duration:g}s"
+        )
+
+
 # --------------------------------------------------------------------------- #
 # Application factory — storage, worker and token are injected
 # --------------------------------------------------------------------------- #
@@ -344,6 +379,7 @@ def create_app(
     media=None,
     media_max_bytes: int = 20 * 1024 * 1024,
     media_max_total_bytes: int = 512 * 1024 * 1024,
+    media_max_duration_seconds: int = 300,
 ) -> FastAPI:
     """Build the FastAPI application around injected platform components.
 
@@ -356,7 +392,9 @@ def create_app(
     the first ``X-Forwarded-For`` hop instead of the socket peer — enable
     only when a reverse proxy you control adds that header. ``media`` (a
     ``MediaStorage``) enables ``POST /api/v1/media``; uploads are capped
-    at ``media_max_bytes`` each and ``media_max_total_bytes`` per store.
+    at ``media_max_bytes`` each, ``media_max_total_bytes`` per store and
+    ``media_max_duration_seconds`` per video clip (video uploads also
+    require FFmpeg on PATH).
     """
     records = tokens_from_config(api_token, tokens)
     auth = _auth_dependency(records, audit)
@@ -574,11 +612,13 @@ def create_app(
     async def upload_media(
         request: Request, identity: TokenIdentity = Depends(auth)
     ) -> MediaUploaded:
-        """Accept image bytes and return a scoped ``asset://`` reference.
+        """Accept image or video bytes and return a scoped ``asset://`` reference.
 
         The body is validated by decoding it (never by trusting the
         Content-Type header), capped while streaming, deduplicated by
-        content hash and counted against the store quota. The returned
+        content hash and counted against the store quota. Videos are
+        additionally validated with FFmpeg (real container, video
+        stream, duration cap) and require FFmpeg on PATH. The returned
         reference is usable in ``media`` of ``POST /api/v1/analysis-jobs``.
         """
         if media is None:
@@ -597,24 +637,62 @@ def create_app(
         data = bytes(body)
         if not data:
             raise HTTPException(status_code=400, detail="empty upload")
+        image_format: str | None = None
+        image_error: ValueError | None = None
         try:
             image_format = await asyncio.get_running_loop().run_in_executor(
                 None, _decode_image_format, data
             )
         except ValueError as exc:
-            detail = str(exc)
-            code = (
-                status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
-                if detail.startswith("unsupported image format")
-                else status.HTTP_400_BAD_REQUEST
+            image_error = exc
+        if image_error is None:
+            # Image asset: extension comes from the DECODED format.
+            ext = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "BMP": "bmp", "GIF": "gif"}.get(
+                image_format, (image_format or "").lower()
             )
-            raise HTTPException(status_code=code, detail=detail) from exc
+            content_type = f"image/{(image_format or '').lower()}"
+            format_label = image_format
+        else:
+            sniff = sniff_media(data)
+            if sniff.kind != "video":
+                # Not a video either → identical rejection as before.
+                detail = str(image_error)
+                code = (
+                    status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+                    if detail.startswith("unsupported image format")
+                    else status.HTTP_400_BAD_REQUEST
+                )
+                raise HTTPException(status_code=code, detail=detail) from image_error
+            # Video asset: FFmpeg must be present to validate the clip
+            # (roadmap step 4) — refuse clearly instead of accepting
+            # bytes nothing can ever decode.
+            if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+                raise HTTPException(
+                    status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                    detail="video upload requires FFmpeg (ffmpeg and ffprobe) on PATH",
+                )
+            try:
+                await asyncio.get_running_loop().run_in_executor(
+                    None,
+                    _probe_video_upload,
+                    data,
+                    sniff.ext,
+                    media_max_duration_seconds,
+                )
+            except ValueError as exc:
+                detail = str(exc)
+                if detail.startswith("video duration"):
+                    code = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+                elif detail.startswith("video has no video stream"):
+                    code = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+                else:
+                    code = status.HTTP_400_BAD_REQUEST
+                raise HTTPException(status_code=code, detail=detail) from exc
+            ext = sniff.ext or "mp4"
+            content_type = sniff.content_type or "video/mp4"
+            format_label = sniff.content_type
         # Content-addressed: identical bytes are one asset, re-uploads
         # return the same reference and never re-count against quota.
-        # The extension comes from the DECODED format (not the header).
-        ext = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "BMP": "bmp", "GIF": "gif"}.get(
-            image_format, image_format.lower()
-        )
         asset_ref = f"asset://uploads/{hashlib.sha256(data).hexdigest()}.{ext}"
         if not await media.exists(asset_ref):
             if media.usage_bytes() + len(data) > media_max_total_bytes:
@@ -629,13 +707,13 @@ def create_app(
                     actor_id=identity.name,
                     action="media.upload",
                     resource=asset_ref,
-                    detail={"bytes": str(len(data)), "format": image_format},
+                    detail={"bytes": str(len(data)), "format": format_label},
                 )
             )
         return MediaUploaded(
             asset_ref=asset_ref,
             bytes=len(data),
-            content_type=f"image/{image_format.lower()}",
+            content_type=content_type,
         )
 
     @app.get("/api/v1/media", tags=["media"])

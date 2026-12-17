@@ -27,6 +27,7 @@ pip install --no-deps ./packages/vision-contracts \
 export VISION_API_TOKEN=change-me
 python -m vision_api serve &        # HTTP API on :8000
 python -m vision_api worker         # analysis worker
+python -m vision_api rtsp --url rtsp://cam/stream --max-frames 60  # RTSP sampling → JSON lines
 ```
 
 ## Configuration
@@ -49,6 +50,15 @@ python -m vision_api worker         # analysis worker
 | `VISION_DETECTION_LABELS` | COCO-80 | Comma-separated class names in model order |
 | `VISION_DETECTION_INPUT_SIZE` | from model | Override when the model's input shape is dynamic |
 | `VISION_DETECTION_CONF` | `0.35` | Confidence threshold (0..1) |
+| `VISION_MEDIA_MAX_DURATION_SECONDS` | `300` | Duration cap for video uploads (video also requires FFmpeg on PATH) |
+
+**Video path (FFmpeg):** video uploads and the `rtsp` role need
+`ffmpeg` and `ffprobe` on PATH — the Docker images install FFmpeg in
+the base image; on bare metal install your distro's `ffmpeg` package.
+`python -m vision_api rtsp --url rtsp://…` (with
+`VISION_DETECTION_MODEL` set) samples a camera at 1 fps and prints one
+JSON line per analyzed frame — frame index, `ts` and detections with
+track ids from that source's persistent tracker session.
 
 ## Health and monitoring
 

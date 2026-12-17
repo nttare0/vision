@@ -7,6 +7,13 @@ FROM python:3.13-slim AS runtime
 
 WORKDIR /app
 
+# FFmpeg powers the video path (roadmap step 4): upload validation via
+# ffprobe, bounded clip sampling and RTSP frame extraction. Installed
+# once in the base image so both roles (api + worker) have it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements-runtime.txt .
 RUN pip install --no-cache-dir -r requirements-runtime.txt
 
