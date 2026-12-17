@@ -22,9 +22,10 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   the integration (`vendor/`, synced from `packages/` by
   `scripts/sync_vendor.py`), so a clean install runs core-first with a
   documented fallback to legacy-only mode; the manifest declares the
-  core dependencies (pydantic, pillow) while ONNX runtimes stay out,
-  and CI installs the exact artifact into a clean Home Assistant
-  environment to prove it.
+  dependencies HA does not ship (pydantic, numpy — pillow comes with
+  Home Assistant itself) while ONNX runtimes stay out, and CI installs
+  the exact artifact into a clean Home Assistant environment to prove
+  it.
 
 ### Fixed
 
