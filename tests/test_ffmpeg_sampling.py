@@ -56,6 +56,47 @@ class TestJpegSplitter:
         frames = JpegSplitter().feed(b"noise" + jpeg_bytes() + b"junk" + jpeg_bytes())
         assert len(frames) == 2
 
+    def test_chunking_is_invariant_property(self):
+        """Any chunk partition of the same bytes yields identical frames.
+
+        Property test (backlog): 25 seeded random chunkings plus a
+        byte-at-a-time feed must all reproduce the one-shot result.
+        Garbage segments deliberately contain no 0xFF byte, so they can
+        never form a marker and the expected output is unambiguous.
+        """
+        import random
+
+        frame = jpeg_bytes()
+        noise_a = bytes(range(1, 60))  # no 0xFF → never a marker
+        noise_b = bytes(range(60, 90))
+        blob = noise_a + frame * 3 + noise_b + frame
+        expected = JpegSplitter().feed(blob)
+        assert len(expected) == 4
+
+        for seed in range(25):
+            rng = random.Random(seed)
+            splitter = JpegSplitter()
+            got: list[bytes] = []
+            i = 0
+            while i < len(blob):
+                n = rng.randint(1, 23)
+                got += splitter.feed(blob[i : i + n])
+                i += n
+            assert got == expected, f"random chunking diverged (seed={seed})"
+
+        splitter = JpegSplitter()
+        got = []
+        for b in blob:
+            got += splitter.feed(bytes([b]))
+        assert got == expected, "byte-at-a-time feed diverged"
+
+    def test_feed_consumes_buffer_completely(self):
+        s = JpegSplitter()
+        assert s.feed(b"") == []
+        frame = jpeg_bytes()
+        assert s.feed(frame + frame) == [frame, frame]  # two in one feed
+        assert s.feed(b"") == []  # buffer drained, nothing pending
+
 
 class TestSampleVideo:
     def test_passes_resource_caps_to_ffmpeg(self, tmp_path, monkeypatch):
