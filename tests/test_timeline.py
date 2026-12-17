@@ -3,7 +3,6 @@
 import datetime
 import os
 import uuid
-from functools import partial
 from unittest.mock import AsyncMock, Mock
 
 import aiosqlite

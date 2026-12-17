@@ -13,7 +13,7 @@ for _pkg in ("vision-contracts", "vision-core", "vision-api", "vision-edge", "vi
         sys.path.insert(0, _src)
 
 import pytest
-from unittest.mock import Mock, MagicMock, AsyncMock
+from unittest.mock import Mock, AsyncMock
 from homeassistant.config_entries import ConfigEntry
 
 

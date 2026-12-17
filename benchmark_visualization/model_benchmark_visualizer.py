@@ -82,8 +82,6 @@ def create_benchmark_visualization(df: pd.DataFrame):
         "GPT-5": "#00cbbf",
         "GPT-4": "#00cbbf",
         "Claude 4": "#d97857",
-        "Claude 3.7": "#d97857",
-        "Claude 3.5": "#d4a27f",
         "Gemini 2.5": "#5da9ff",
         "Claude 3": "#d97857",
         "Gemini 1.5": "#5da9ff",
@@ -151,7 +149,7 @@ def create_benchmark_visualization(df: pd.DataFrame):
                     marker=dict(size=20, color=colors[model["Category"]]),
                 )
             )
-        except Exception as e:
+        except Exception:
             continue
 
         # Add model name
@@ -283,7 +281,7 @@ def create_benchmark_visualization(df: pd.DataFrame):
                 )
             )
 
-        except Exception as e:
+        except Exception:
             continue
 
         # Add model name

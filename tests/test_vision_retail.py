@@ -1,6 +1,5 @@
 """Retail domain tests: footfall, queue, busy periods, shelf change (§6.4)."""
 
-import asyncio
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path

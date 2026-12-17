@@ -2,9 +2,8 @@
 
 import json
 import pytest
-import base64
 from types import SimpleNamespace
-from unittest.mock import Mock, patch, AsyncMock, MagicMock, call
+from unittest.mock import Mock, patch, AsyncMock
 from homeassistant.exceptions import ServiceValidationError
 from custom_components.llmvision.providers import (
     Request,
@@ -46,14 +45,8 @@ from custom_components.llmvision.const import (
     ENDPOINT_GROQ,
     DEFAULT_OPENAI_MODEL,
     DEFAULT_ANTHROPIC_MODEL,
-    DEFAULT_AZURE_MODEL,
-    DEFAULT_GOOGLE_MODEL,
-    DEFAULT_GROQ_MODEL,
-    DEFAULT_LOCALAI_MODEL,
-    DEFAULT_OLLAMA_MODEL,
     DEFAULT_SYSTEM_PROMPT,
     DEFAULT_TITLE_PROMPT,
-    DEFAULT_MISTRAL_MODEL,
     ENDPOINT_MISTRAL,
 )
 from custom_components.llmvision import vision_core_bridge as core_bridge
@@ -114,7 +107,7 @@ class TestRequest:
         """Test Request initialization."""
         with patch(
             "custom_components.llmvision.providers.async_get_clientsession"
-        ) as mock_session:
+        ):
             request = Request(mock_hass, "test message", 1000, 0.5)
 
             assert request.hass == mock_hass
@@ -477,7 +470,7 @@ class TestProviderBase:
     def test_prepare_vision_data_basic(self, mock_hass):
         """Test _prepare_vision_data with basic call."""
         with patch("custom_components.llmvision.providers.async_get_clientsession"):
-            openai = OpenAI(mock_hass, "test_api_key", "gpt-4")
+            OpenAI(mock_hass, "test_api_key", "gpt-4")  # constructs/validates
             call = Mock()
             call.max_tokens = 1000
             call.base64_images = ["base64_image"]
@@ -497,6 +490,7 @@ class TestProviderBase:
                 }
             }
 
+            openai = OpenAI(mock_hass, "test_api_key", "gpt-4")
             with patch.object(
                 openai, "_get_system_prompt", return_value="System prompt"
             ):
@@ -511,7 +505,7 @@ class TestProviderBase:
     def test_prepare_text_data(self, mock_hass):
         """Test _prepare_text_data method."""
         with patch("custom_components.llmvision.providers.async_get_clientsession"):
-            openai = OpenAI(mock_hass, "test_api_key", "gpt-4")
+            OpenAI(mock_hass, "test_api_key", "gpt-4")  # constructs/validates
             call = Mock()
             call.max_tokens = 1000
             call.message = "Generate a title"

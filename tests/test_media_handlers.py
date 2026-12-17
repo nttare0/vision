@@ -1,6 +1,6 @@
 """Unit tests for media_handlers.py module."""
 import pytest
-from unittest.mock import Mock, patch, AsyncMock, MagicMock
+from unittest.mock import Mock, patch, AsyncMock
 from PIL import Image
 import io
 import base64

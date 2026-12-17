@@ -1,9 +1,7 @@
 """Unit tests for memory.py module."""
-import pytest
-from unittest.mock import Mock, patch, AsyncMock
+from unittest.mock import Mock
 from custom_components.llmvision.memory import Memory
 from custom_components.llmvision.const import (
-    DOMAIN,
     DEFAULT_SYSTEM_PROMPT,
     DEFAULT_TITLE_PROMPT,
 )
