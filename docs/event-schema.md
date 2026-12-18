@@ -18,6 +18,7 @@ storage, API and dashboards consume only this shape.
 | `asset_refs` | list[str] | Media references (`asset://…`), never raw bytes |
 | `detections` | list[object] | ONNX-path results: `label`, `confidence`, normalized `bbox`, optional `track_id` (empty for VLM tasks) |
 | `provenance` | object | `pipeline_version`, optional `detector`, `model_provider`, `model_name` |
+| `acked_at` / `acked_by` | datetime (UTC) / str \| null | Human acknowledgement (V-07); null = pending. Preserved across content replays and restarts |
 
 Rules:
 
@@ -25,6 +26,13 @@ Rules:
 - **`calibrated: 0`** appears in metrics until camera calibration exists;
   uncalibrated measurements must say so in `summary`.
 - Timestamps are timezone-aware; bucket keys use the sample's own timezone.
+- **Acknowledgement is identity-level, not content-level**: re-emitting
+  the same `event_id` (camera-window replay, edge re-sync) updates
+  content but never clears `acked_at`/`acked_by`.
+- **Notifications** (V-07): with `VISION_WEBHOOK_URL` set, events at
+  or above the configured minimum severity are POSTed (full event
+  JSON) after persistence — bounded, best-effort, never on the
+  deterministic critical path.
 
 ## Event catalog
 

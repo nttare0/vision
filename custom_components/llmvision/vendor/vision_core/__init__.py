@@ -5,6 +5,7 @@ __version__ = "0.1.0"
 from .cameras import CameraDisabled, CameraManager, CameraNotFound
 from .imaging import region_mean_diff
 from .lines import CountingLine, crossing_direction
+from .notify import NotifyingEventRepository, WebhookNotifier
 from .pipeline import VisionEngine
 from .rules import RuleEngine
 from .providers import (
@@ -31,6 +32,7 @@ __all__ = [
     "CameraNotFound",
     "CentroidTracker",
     "CountingLine",
+    "NotifyingEventRepository",
     "ObjectTracker",
     "ProviderCapabilities",
     "ProviderError",
@@ -42,6 +44,7 @@ __all__ = [
     "TrackedObject",
     "VisionEngine",
     "VisionProvider",
+    "WebhookNotifier",
     "__version__",
     "crossing_direction",
     "error_category",

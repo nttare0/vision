@@ -146,6 +146,15 @@ processing, LLM-free deterministic detection path.
   ids), `/api/v1/rules` CRUD with audit + live engine reload; 15 tests
   in `test_camera_rules.py`. Closes M3.
 
+- **V-07 — event ack + webhook notifications: ✅ done** — `Event`
+  gains `acked_at`/`acked_by` (SQLite migration, content replays
+  preserve acks), `POST /api/v1/events/{id}/ack` + `?acked=` filter +
+  `event.ack` audit; `WebhookNotifier` (severity-gated, bounded
+  best-effort) behind a `NotifyingEventRepository` wrapper installed in
+  `_build_stores`, so `VISION_WEBHOOK_URL` covers worker jobs, camera
+  windows, rule events and edge ingest alike; 14 tests in
+  `test_event_ack_notify.py`.
+
 ## 5. What not to change
 
 - Job/event contracts and idempotency semantics (`event_id = request_id`).

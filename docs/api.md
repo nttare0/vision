@@ -14,8 +14,9 @@ running. All routes live under `/api/v1`.
 | `POST` | `/api/v1/media` | bearer | Upload image or video bytes → `201` + deduplicated `asset://` reference |
 | `GET` | `/api/v1/media?uri=…` | bearer | Fetch a stored asset (original upload or derived, e.g. annotated frame) |
 | `POST` | `/api/v1/events` | bearer | Ingest an event → `202`; **idempotent on `event_id`** |
-| `GET` | `/api/v1/events` | bearer | List events (filter: `source_id`, `domain`, time window, cursor pagination) |
+| `GET` | `/api/v1/events` | bearer | List events (filter: `source_id`, `domain`, time window, `acked`, cursor pagination) |
 | `GET` | `/api/v1/events/{event_id}` | bearer | One event |
+| `POST` | `/api/v1/events/{event_id}/ack` | bearer | Acknowledge as handled → `200` (`404` unknown); audited as `event.ack` |
 | `GET` | `/api/v1/audit` | bearer | Audit trail (`?action=`, `?limit=`); `503` when audit is not wired |
 | `POST` | `/api/v1/cameras` | bearer | Register a camera → `201` (`409` when the id exists) |
 | `GET` | `/api/v1/cameras` | bearer | List cameras with live health (`state`, `last_frame_at`, counters) |
@@ -24,6 +25,11 @@ running. All routes live under `/api/v1`.
 | `DELETE` | `/api/v1/cameras/{camera_id}` | bearer | Stop any session and remove the camera → `204` |
 | `POST` | `/api/v1/cameras/{camera_id}/start` | bearer | Start the sampling session (`409` when disabled) |
 | `POST` | `/api/v1/cameras/{camera_id}/stop` | bearer | Stop the session (idempotent) |
+| `POST` | `/api/v1/rules` | bearer | Create a zone/line rule → `201` (`404` unknown camera, `409` duplicate) |
+| `GET` | `/api/v1/rules` | bearer | List rules (filter: `camera_id`) |
+| `GET` | `/api/v1/rules/{rule_id}` | bearer | One rule |
+| `PUT` | `/api/v1/rules/{rule_id}` | bearer | Replace a rule (`422` on id mismatch); live-reloads the camera's engine |
+| `DELETE` | `/api/v1/rules/{rule_id}` | bearer | Remove a rule → `204`; live-reloads the camera's engine |
 
 ## Authentication
 
@@ -188,3 +194,26 @@ Configurable per-camera zone/line rules (blueprint V-06, gap M3):
   `GET /api/v1/events?event_type=zone_entry`.
 - Mutations are audited as `rule.create` / `rule.update` /
   `rule.delete`.
+
+## Ack & notifications
+
+Event acknowledgement and outbound webhooks (blueprint V-07):
+
+- **Ack** (`POST /api/v1/events/{event_id}/ack`) marks an event as
+  handled: `acked_by` = the token's name, `acked_at` = now. Idempotent
+  (re-ack refreshes actor/time), audited as `event.ack`, and durable —
+  it survives content replays of the same `event_id` and API restarts
+  (old databases gain the columns via migration). `GET /events`
+  accepts `?acked=true|false` to split pending from handled; the
+  fields ride on `EventView`.
+- **Webhook notifications**: set `VISION_WEBHOOK_URL` and every
+  persisted event at or above `VISION_WEBHOOK_MIN_SEVERITY` (default
+  `warning`; `debug`/`info`/`critical` also accepted) is POSTed as
+  the full event JSON with `X-Vision-Event-Type` /
+  `X-Vision-Event-Id` headers. `VISION_WEBHOOK_TIMEOUT` (seconds,
+  default `5`) bounds each attempt. Delivery is **persist-first,
+  best-effort**: failures are logged and dropped, never block the
+  emitter, and at most 64 deliveries are in flight at once (excess is
+  dropped with a warning). One wrapper in `_build_stores` covers every
+  emission path — analysis jobs, camera windows, rule events, edge
+  ingest.

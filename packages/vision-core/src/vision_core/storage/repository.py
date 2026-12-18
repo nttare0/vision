@@ -31,6 +31,8 @@ class EventFilter(BaseModel):
     severity: str | None = None
     started_after: datetime | None = None
     started_before: datetime | None = None
+    # None = any; True = only acknowledged; False = only pending (V-07).
+    acked: bool | None = None
     limit: int = Field(default=100, gt=0, le=1000)
     offset: int = Field(default=0, ge=0)
 
@@ -40,6 +42,10 @@ class EventRepository(Protocol):
     """Durable storage for normalized events."""
 
     async def add(self, event: Event) -> None: ...
+
+    async def ack(
+        self, event_id: str, *, actor: str, at: datetime | None = None
+    ) -> Event | None: ...
 
     async def get(self, event_id: str) -> Event | None: ...
 
