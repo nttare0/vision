@@ -14,7 +14,13 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 
-from ..media.ffmpeg import FFmpegError, JpegSplitter, SampledFrame, scale_filter
+from ..media.ffmpeg import (
+    FFmpegError,
+    JpegSplitter,
+    SampledFrame,
+    image2pipe_command,
+    scale_filter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,19 +70,11 @@ class RTSPSource:
 
     def _command(self) -> list[str]:
         vf = f"fps={self._fps:g},{scale_filter(self._max_width)}"
-        return [
-            "ffmpeg",
-            "-nostdin",
-            "-hide_banner",
-            "-v", "error",
-            "-rtsp_transport", self._transport,
-            "-i", self._url,
-            "-vf", vf,
-            "-q:v", "4",
-            "-f", "image2pipe",
-            "-vcodec", "mjpeg",
-            "pipe:1",
-        ]
+        return image2pipe_command(
+            self._url,
+            vf=vf,
+            input_options=("-rtsp_transport", self._transport),
+        )
 
     async def _spawn(self) -> asyncio.subprocess.Process:
         try:

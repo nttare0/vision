@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .image import MediaError
@@ -121,6 +122,58 @@ def probe_video(path: str, *, timeout: float = 10.0) -> VideoInfo:
     return VideoInfo(duration=duration, has_video_stream=has_video)
 
 
+def image2pipe_command(
+    source: str,
+    *,
+    vf: str,
+    input_options: Sequence[str] = (),
+    max_frames: int | None = None,
+    max_duration: float | None = None,
+    quality: int = 4,
+) -> list[str]:
+    """The single JPEG-pipe sampling command (gap M7).
+
+    One builder for clip sampling (``sample_video``) and the RTSP
+    source adapter: shared head, optional input-side ``-t`` read cap,
+    caller input options (e.g. ``-rtsp_transport``), ``-i``, the
+    filter chain, and the image2pipe tail. Both callers must produce
+    byte-identical argv shapes through this function so the two paths
+    can never drift apart.
+    """
+    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error"]
+    if max_duration is not None:
+        cmd += ["-t", f"{max_duration:g}"]
+    cmd += list(input_options)
+    cmd += ["-i", str(source)]
+    cmd += ["-vf", vf]
+    if max_frames is not None:
+        cmd += ["-frames:v", str(max_frames)]
+    cmd += ["-q:v", str(quality), "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]
+    return cmd
+
+
+def keyframe_image2pipe_command(
+    source: str,
+    *,
+    vf: str = "select=eq(pict_type\\,I)",
+    hwaccel: bool = False,
+    quality: int = 5,
+) -> list[str]:
+    """I-frame keyframe extraction command for the HA integration (M7).
+
+    The vendored copy of this module is the Home Assistant side's
+    single source of truth too: ``media_handlers.add_video`` builds
+    its command here instead of a private duplicate.
+    """
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error"]
+    if hwaccel:
+        cmd += ["-hwaccel", "auto"]
+    cmd += ["-an", "-sn", "-dn", "-i", str(source)]
+    cmd += ["-vf", vf, "-vsync", "0", "-q:v", str(quality)]
+    cmd += ["-f", "image2pipe", "-vcodec", "mjpeg", "-"]
+    return cmd
+
+
 def scale_filter(max_width: int) -> str:
     # Downscale only when wider than the cap; -2 keeps the aspect ratio
     # with an even height (required by most encoders). Shared with the
@@ -155,20 +208,12 @@ def sample_video(
     if not ffmpeg_available():
         raise FFmpegError("ffmpeg is required for video sampling (install FFmpeg)")
     vf = f"fps={fps:g},{scale_filter(max_width)}"
-    cmd = [
-        "ffmpeg",
-        "-nostdin",
-        "-hide_banner",
-        "-v", "error",
-        "-t", f"{max_duration:g}",  # input-side read cap
-        "-i", str(path),
-        "-vf", vf,
-        "-frames:v", str(max_frames),
-        "-q:v", "4",
-        "-f", "image2pipe",
-        "-vcodec", "mjpeg",
-        "pipe:1",
-    ]
+    cmd = image2pipe_command(
+        str(path),
+        vf=vf,
+        max_frames=max_frames,
+        max_duration=max_duration,  # input-side read cap
+    )
     try:
         proc = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as exc:

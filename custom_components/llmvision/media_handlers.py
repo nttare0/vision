@@ -24,6 +24,23 @@ from homeassistant.exceptions import ServiceValidationError
 
 from .const import DOMAIN
 
+try:
+    from vision_core.media.ffmpeg import (
+        JpegSplitter,
+        keyframe_image2pipe_command,
+    )
+except ImportError:  # HACS layout: only the vendored copy exists
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    _vendor_dir = _Path(__file__).resolve().parent / "vendor"
+    if _vendor_dir.is_dir() and str(_vendor_dir) not in _sys.path:
+        _sys.path.insert(0, str(_vendor_dir))
+    from vision_core.media.ffmpeg import (
+        JpegSplitter,
+        keyframe_image2pipe_command,
+    )
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -650,19 +667,6 @@ class MediaProcessor:
 
                 video_path = base_url + video_path
 
-            ffmpeg_tail = [
-                "-vf",  # video filter
-                "select=eq(pict_type\\,I)",  # select only I-frames
-                "-vsync",
-                "0",  # disable v-sync to avoid frame duplication
-                "-q:v",  # quality level for JPEG (lower is better)
-                "5",  # 5 medium quality
-                "-f",
-                "image2pipe",  # output to pipe
-                "-vcodec",
-                "mjpeg",  # encode as mjpeg
-                "-",
-            ]
             ffmpeg_stderr = None
             temp_file_path = None
 
@@ -681,19 +685,7 @@ class MediaProcessor:
                         f"Failed to fetch video from {video_path}"
                     )
 
-                ffmpeg_cmd = [
-                    "ffmpeg",
-                    "-hide_banner",  # cleaner logs
-                    "-loglevel",
-                    "error",
-                    # input network robustness if ever used with URLs directly
-                    "-an",
-                    "-sn",
-                    "-dn",
-                    "-i",
-                    temp_file_path,
-                    *ffmpeg_tail,
-                ]
+                ffmpeg_cmd = keyframe_image2pipe_command(temp_file_path)
 
                 output = asyncio.subprocess.PIPE
                 error_output = asyncio.subprocess.DEVNULL
@@ -714,20 +706,9 @@ class MediaProcessor:
 
             else:
                 # Local file
-                ffmpeg_cmd = [
-                    "ffmpeg",
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-hwaccel",
-                    "auto",
-                    "-an",
-                    "-sn",
-                    "-dn",
-                    "-i",
-                    video_path,
-                    *ffmpeg_tail,
-                ]
+                ffmpeg_cmd = keyframe_image2pipe_command(
+                    video_path, hwaccel=True
+                )
 
                 output = asyncio.subprocess.PIPE
                 error_output = asyncio.subprocess.DEVNULL
@@ -750,20 +731,11 @@ class MediaProcessor:
             previous_frame = None
             frames = []
             frame_counter = 0
-            jpeg_buffer = b""
             first_frame = None
-
-            def find_jpeg_frames(data):
-                frames = []
-                start = 0
-                while True:
-                    soi = data.find(b"\xff\xd8", start)
-                    eoi = data.find(b"\xff\xd9", soi)
-                    if soi == -1 or eoi == -1:
-                        break
-                    frames.append(data[soi : eoi + 2])
-                    start = eoi + 2
-                return frames, data[start:]
+            # Shared incremental JPEG splitter (M7) — same class the
+            # headless RTSP/clip samplers use; keeps partial frames
+            # across reads and discards non-JPEG noise.
+            splitter = JpegSplitter()
 
             ffmpeg_timed_out = False
             try:
@@ -789,10 +761,7 @@ class MediaProcessor:
                         _LOGGER.debug("ffmpeg stdout closed or returned no data")
                         break
 
-                    jpeg_buffer += chunk
-                    found_frames, jpeg_buffer = find_jpeg_frames(jpeg_buffer)
-
-                    for jpeg_data in found_frames:
+                    for jpeg_data in splitter.feed(chunk):
                         try:
                             img = Image.open(io.BytesIO(jpeg_data))
                             await self.hass.loop.run_in_executor(None, img.load)
