@@ -7,7 +7,7 @@ running. All routes live under `/api/v1`.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| `GET` | `/api/v1/health` | **none** (probe-safe) | Component status (`events`, `jobs`), queue depth, `ok`/`degraded` |
+| `GET` | `/api/v1/health` | **none** (probe-safe) | Component status (`events`, `jobs`, `cameras`, `detector`), queue depth, `ok`/`degraded` |
 | `POST` | `/api/v1/analysis-jobs` | bearer | Submit an analysis job → `202` + job id |
 | `GET` | `/api/v1/analysis-jobs` | bearer | List jobs (filter: `status`, cursor pagination) |
 | `GET` | `/api/v1/analysis-jobs/{job_id}` | bearer | Job state; on success `event_id` points at the result event |
@@ -20,6 +20,7 @@ running. All routes live under `/api/v1`.
 | `GET` | `/api/v1/audit` | bearer | Audit trail (`?action=`, `?limit=`); `503` when audit is not wired |
 | `POST` | `/api/v1/cameras` | bearer | Register a camera → `201` (`409` when the id exists) |
 | `GET` | `/api/v1/cameras` | bearer | List cameras with live health (`state`, `last_frame_at`, counters) |
+| `GET` | `/api/v1/cameras/health` | bearer | Fleet snapshot for dashboards: `totals` by state, summed `counters`, `attention` list (`error` / `stale-frame`) |
 | `GET` | `/api/v1/cameras/{camera_id}` | bearer | One camera: registry row + runtime status |
 | `PUT` | `/api/v1/cameras/{camera_id}` | bearer | Replace configuration (`422` on id mismatch); a running camera restarts onto the new settings |
 | `DELETE` | `/api/v1/cameras/{camera_id}` | bearer | Stop any session and remove the camera → `204` |
@@ -186,6 +187,15 @@ Configurable per-camera zone/line rules (blueprint V-06, gap M3):
   (`DELETE /rules/{id}` → `204`).
 - **Live reload**: every mutation reloads the camera's running rule
   engine — edits apply to an active session without a restart.
+- **Fleet health** (`GET /cameras/health`, V-08): one dashboard-ready
+  snapshot — `totals` per lifecycle state, summed `counters`
+  (`frames_processed`, `detections_total`, `restarts`,
+  `events_emitted`), and `attention`: cameras in `error` state, or
+  `running` without a frame inside `max(5 s, 3/fps)` (reason
+  `stale-frame`). No URLs or credentials in the payload; the camera_id
+  `health` is reserved for this route. The unauthenticated
+  `/api/v1/health` probe reports a `cameras` component (ok/error read
+  check only — ids and counters stay on the authenticated route).
 - **Emission**: each state transition (entry, exit, crossing) becomes
   one event with a deterministic id `rule:<rule_id>:<kind>:w<bucket>`
   (replay overwrites, never duplicates), `severity: warning` by

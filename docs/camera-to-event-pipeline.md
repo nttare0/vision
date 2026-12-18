@@ -154,6 +154,13 @@ processing, LLM-free deterministic detection path.
   `_build_stores`, so `VISION_WEBHOOK_URL` covers worker jobs, camera
   windows, rule events and edge ingest alike; 14 tests in
   `test_event_ack_notify.py`.
+- **V-08 — camera health dashboards: ✅ done** — `GET
+  /api/v1/cameras/health` fleet snapshot (`fleet_health()` in
+  `vision_api/cameras.py`: totals per state, summed counters,
+  `attention` = error or running-without-fresh-frames at
+  `max(5 s, 3/fps)`), probe-safe `cameras` component on
+  `/api/v1/health` (ids never leak), `health` reserved as a camera_id;
+  10 tests in `test_camera_health.py`.
 
 ## 5. What not to change
 
