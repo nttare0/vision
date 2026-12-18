@@ -49,3 +49,8 @@ class Event(BaseModel):
     asset_refs: list[str] = Field(default_factory=list)
     detections: list[Detection] = Field(default_factory=list)
     provenance: Provenance
+    # Human acknowledgement (V-07): who marked this event as handled,
+    # and when. None = unacknowledged. Content replays (same event_id)
+    # preserve the acknowledgement.
+    acked_at: datetime | None = None
+    acked_by: str | None = None

@@ -22,8 +22,8 @@ Data routes require a bearer token with a sufficient role (RBAC v1:
 rate limiter guards data routes (health probes exempt).
 
 Deliberately deferred (blueprint Phase 4 remainder): tenant isolation,
-OIDC / external identity, per-token quotas, metrics, realtime WebSocket,
-webhooks.
+OIDC / external identity, per-token quotas, metrics, realtime WebSocket.
+Webhook notifications shipped in V-07 (``VISION_WEBHOOK_URL``).
 """
 
 from __future__ import annotations
@@ -145,6 +145,8 @@ class EventView(BaseModel):
     asset_refs: list[str] = Field(default_factory=list)
     detections: list[Detection] = Field(default_factory=list)
     provenance: Provenance
+    acked_at: datetime | None = None
+    acked_by: str | None = None
 
 
 class EventPage(BaseModel):
@@ -574,6 +576,7 @@ def create_app(
         severity: Severity | None = None,
         started_after: datetime | None = None,
         started_before: datetime | None = None,
+        acked: bool | None = None,
         limit: Annotated[int, Query(gt=0, le=1000)] = 50,
         cursor: str | None = None,
         _auth: None = Depends(auth),
@@ -587,6 +590,7 @@ def create_app(
                 severity=severity.value if severity else None,
                 started_after=started_after,
                 started_before=started_before,
+                acked=acked,
                 limit=limit,
                 offset=offset,
             )
@@ -602,6 +606,30 @@ def create_app(
         event = await events.get(event_id)
         if event is None:
             raise HTTPException(status_code=404, detail="event not found")
+        return EventView.model_validate(event.model_dump())
+
+    @app.post("/api/v1/events/{event_id}/ack", response_model=EventView, tags=["events"])
+    async def ack_event(
+        event_id: str, identity: TokenIdentity = Depends(auth)
+    ) -> EventView:
+        """Acknowledge an event as handled (V-07).
+
+        Idempotent: acking an already-acked event refreshes the
+        actor/timestamp. The acknowledgement survives content replays
+        and API restarts, and is audited as ``event.ack``.
+        """
+        event = await events.ack(event_id, actor=identity.name)
+        if event is None:
+            raise HTTPException(status_code=404, detail="event not found")
+        if audit is not None:
+            await audit.append(
+                AuditLog(
+                    actor_id=identity.name,
+                    action="event.ack",
+                    resource=f"event:{event_id}",
+                    detail={"event_type": event.event_type},
+                )
+            )
         return EventView.model_validate(event.model_dump())
 
     @app.get("/api/v1/audit", response_model=list[AuditLog], tags=["ops"])

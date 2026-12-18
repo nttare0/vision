@@ -40,7 +40,9 @@ CREATE TABLE IF NOT EXISTS events (
     metrics TEXT NOT NULL,
     asset_refs TEXT NOT NULL,
     detections TEXT NOT NULL DEFAULT '[]',
-    provenance TEXT NOT NULL
+    provenance TEXT NOT NULL,
+    acked_at TEXT,
+    acked_by TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_events_started ON events (started_at);
 CREATE INDEX IF NOT EXISTS idx_events_source ON events (source_id);
@@ -95,6 +97,9 @@ _MIGRATIONS = (
     "ALTER TABLE jobs ADD COLUMN event_id TEXT",
     # Databases created before events carried ONNX detections.
     "ALTER TABLE events ADD COLUMN detections TEXT NOT NULL DEFAULT '[]'",
+    # Databases created before events were acknowledgeable (V-07).
+    "ALTER TABLE events ADD COLUMN acked_at TEXT",
+    "ALTER TABLE events ADD COLUMN acked_by TEXT",
 )
 
 
@@ -205,11 +210,26 @@ class SqliteEventRepository(_SqliteBase):
         with self._lock, self._conn:
             self._conn.execute(
                 """
-                INSERT OR REPLACE INTO events (
+                INSERT INTO events (
                     event_id, schema_version, source_id, domain, event_type,
                     started_at, ended_at, severity, summary, metrics,
-                    asset_refs, detections, provenance
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    asset_refs, detections, provenance, acked_at, acked_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(event_id) DO UPDATE SET
+                    schema_version = excluded.schema_version,
+                    source_id = excluded.source_id,
+                    domain = excluded.domain,
+                    event_type = excluded.event_type,
+                    started_at = excluded.started_at,
+                    ended_at = excluded.ended_at,
+                    severity = excluded.severity,
+                    summary = excluded.summary,
+                    metrics = excluded.metrics,
+                    asset_refs = excluded.asset_refs,
+                    detections = excluded.detections,
+                    provenance = excluded.provenance
+                    -- acked_at/acked_by intentionally NOT updated: a
+                    -- content replay must never clear a human ack (V-07)
                 """,
                 (
                     event.event_id,
@@ -227,8 +247,28 @@ class SqliteEventRepository(_SqliteBase):
                         [d.model_dump(mode="json") for d in event.detections]
                     ),
                     event.provenance.model_dump_json(),
+                    _iso(event.acked_at) if event.acked_at else None,
+                    event.acked_by,
                 ),
             )
+
+    async def ack(
+        self, event_id: str, *, actor: str, at: datetime | None = None
+    ) -> Event | None:
+        """Mark an event as acknowledged; None when it does not exist."""
+        when = _iso(at or datetime.now(timezone.utc))
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "UPDATE events SET acked_at = ?, acked_by = ? "
+                "WHERE event_id = ?",
+                (when, actor, event_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+            row = self._conn.execute(
+                "SELECT * FROM events WHERE event_id = ?", (event_id,)
+            ).fetchone()
+        return self._to_event(row) if row else None
 
     async def get(self, event_id: str) -> Event | None:
         with self._lock:
@@ -259,6 +299,10 @@ class SqliteEventRepository(_SqliteBase):
         if f.started_before is not None:
             clauses.append("started_at < ?")
             params.append(_iso(f.started_before))
+        if f.acked is True:
+            clauses.append("acked_at IS NOT NULL")
+        elif f.acked is False:
+            clauses.append("acked_at IS NULL")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         params.extend([f.limit, f.offset])
         with self._lock:
@@ -299,6 +343,8 @@ class SqliteEventRepository(_SqliteBase):
             asset_refs=json.loads(row["asset_refs"]),
             detections=json.loads(row["detections"] or "[]"),
             provenance=json.loads(row["provenance"]),
+            acked_at=_parse_dt(row["acked_at"]),
+            acked_by=row["acked_by"],
         )
 
 

@@ -57,6 +57,7 @@ from vision_core.providers import (
     ProviderRouter,
 )
 from vision_core.storage import (
+    EventRepository,
     LocalMediaStorage,
     SqliteAuditRepository,
     SqliteEventRepository,
@@ -115,7 +116,26 @@ def _build_engine(env: Mapping[str, str]) -> VisionEngine:
 def _build_stores(env: Mapping[str, str]):
     directory = _data_dir(env)
     jobs = SqliteJobStore(directory / "jobs.db")
-    events = SqliteEventRepository(directory / "events.db")
+    events: EventRepository = SqliteEventRepository(directory / "events.db")
+    # Webhook notifications (V-07): one wrapper covers every emission
+    # path — worker jobs, camera windows, rule events, edge ingest —
+    # because both build_worker_from_env and build_app_from_env get
+    # their repositories from here. Persist-first, then bounded
+    # best-effort POST; unset URL = no wrapper, zero overhead.
+    webhook_url = (env.get("VISION_WEBHOOK_URL") or "").strip()
+    if webhook_url:
+        from vision_core.notify import NotifyingEventRepository, WebhookNotifier
+
+        events = NotifyingEventRepository(
+            events,
+            WebhookNotifier(
+                webhook_url,
+                min_severity=(
+                    env.get("VISION_WEBHOOK_MIN_SEVERITY") or "warning"
+                ).strip(),
+                timeout=float(env.get("VISION_WEBHOOK_TIMEOUT") or 5),
+            ),
+        )
     audit = SqliteAuditRepository(directory / "audit.db")
     media = LocalMediaStorage(directory / "media")
     return jobs, events, audit, media
