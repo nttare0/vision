@@ -97,7 +97,7 @@ processing, LLM-free deterministic detection path.
 | **M3** | No rules engine: `event_type = request.task`. Zone/line **primitives exist** (`Region` `vision_contracts/geometry.py:10`, `CountingLine` `vision_core/lines.py:16`, `ZoneMonitor` `vision_industrial/zones.py:51`, traffic directional counting) but are hard-wired inside domain modules — nothing lets a user configure a per-camera rule that emits an event | `worker.py:63`; event catalog in `event-schema.md` | Phase 2 |
 | **M4** | ~~Tracker state leaked across image jobs~~ **✅ fixed (V-02)**: the worker's shared base pipeline is now built **without** a `ByteTracker`, so independent image jobs can never inherit track state; video jobs keep a fresh tracked pipeline per job via `detector_factory` | fixed in `build_worker_from_env` (`vision_api/runtime.py`); guarded by `test_image_base_pipeline_is_trackerless_and_factory_is_fresh` and `test_image_jobs_run_stateless_without_tracker_state` | **V-02** ✓ |
 | **M5** | Two disjoint event stores: headless `EventRepository` (SQLite) vs HA timeline (integration aiosqlite) — no sync or bridge; an HA event and a headless event are not visible to each other | `timeline.py:230` vs `storage/` | design decision needed |
-| **M6** | No end-to-end test: nothing proves camera input → event persisted → restart → still readable with assets intact (40 test files, all component-level) | `tests/` listing | V-05 |
+| **M6** | ~~No end-to-end test~~ **✅ fixed (V-05)**: `tests/test_e2e_camera_to_event.py` proves frame upload → detect job → worker → persisted event with evidence → **restart** → retrieval, through the real composition root | new e2e test (2 cases: full flow + replay-no-duplicate) | V-05 ✓ |
 | **M7** | Two parallel FFmpeg sampling implementations: `sources/rtsp.py` (headless) vs `media_handlers.record` (HA) — behavior can drift between them | both cited above | consolidate later |
 
 ## 4. Recommended next tickets (exact files)
@@ -106,13 +106,15 @@ processing, LLM-free deterministic detection path.
   base pipeline; video jobs get a fresh `ByteTracker` per clip
   (`build_worker_from_env` in `vision_api/runtime.py`), with regression
   tests in `test_vision_runtime.py` and `test_vision_core_worker.py`.
-1. **V-05 — end-to-end proof**: submit an image/video job → poll
-   `GET /api/v1/events/{id}` → restart the worker → event and `asset://`
-   refs still readable. Temp SQLite + fake detector; no real camera required.
-2. **V-03 — camera lifecycle**: registry row (id, url, enabled, fps,
+- **V-05 — end-to-end proof: ✅ done** — `tests/test_e2e_camera_to_event.py`
+  drives the real HTTP surface (frame upload → detect job → worker →
+  persisted event with evidence → service restart → retrieval) through
+  `build_app_from_env` / `build_worker_from_env`, plus a replay-must-not-
+  duplicate case.
+1. **V-03 — camera lifecycle**: registry row (id, url, enabled, fps,
    transport) + session manager wrapping `SourceSession`, health =
    last-frame timestamp + last error; closes M1 + M2.
-3. **V-04 — persistent camera events**: emit `Event` from the `SourceSession`
+2. **V-04 — persistent camera events**: emit `Event` from the `SourceSession`
    frame hook through `event_from_result` (deterministic id from
    `source_id` + time window), keyframe as `asset_refs`; closes the last
    mile of Path C.
