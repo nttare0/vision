@@ -12,7 +12,7 @@ from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
-from vision_contracts import AnalysisJob, AuditLog, Event, JobStatus
+from vision_contracts import AnalysisJob, AuditLog, CameraConfig, Event, JobStatus
 
 
 class EventFilter(BaseModel):
@@ -75,6 +75,19 @@ class AuditRepository(Protocol):
     async def list(
         self, *, action: str | None = None, limit: int = 100
     ) -> list[AuditLog]: ...
+
+
+@runtime_checkable
+class CameraRepository(Protocol):
+    """Registry of configured cameras (blueprint V-03)."""
+
+    async def upsert(self, config: CameraConfig) -> None: ...
+
+    async def get(self, camera_id: str) -> CameraConfig | None: ...
+
+    async def list(self) -> list[CameraConfig]: ...
+
+    async def delete(self, camera_id: str) -> bool: ...
 
 
 @runtime_checkable

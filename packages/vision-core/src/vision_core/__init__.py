@@ -2,6 +2,7 @@
 
 __version__ = "0.1.0"
 
+from .cameras import CameraDisabled, CameraManager, CameraNotFound
 from .imaging import region_mean_diff
 from .lines import CountingLine, crossing_direction
 from .pipeline import VisionEngine
@@ -24,6 +25,9 @@ from .worker import (
 
 __all__ = [
     "AnalysisWorker",
+    "CameraDisabled",
+    "CameraManager",
+    "CameraNotFound",
     "CentroidTracker",
     "CountingLine",
     "ObjectTracker",

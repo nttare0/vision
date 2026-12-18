@@ -3,6 +3,7 @@
 from .local_media import LocalMediaStorage, MediaStorageError
 from .repository import (
     AuditRepository,
+    CameraRepository,
     EventFilter,
     EventRepository,
     JobStore,
@@ -10,12 +11,14 @@ from .repository import (
 )
 from .sqlite import (
     SqliteAuditRepository,
+    SqliteCameraRepository,
     SqliteEventRepository,
     SqliteJobStore,
 )
 
 __all__ = [
     "AuditRepository",
+    "CameraRepository",
     "EventFilter",
     "EventRepository",
     "JobStore",
@@ -23,6 +26,7 @@ __all__ = [
     "MediaStorage",
     "MediaStorageError",
     "SqliteAuditRepository",
+    "SqliteCameraRepository",
     "SqliteEventRepository",
     "SqliteJobStore",
 ]

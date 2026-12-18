@@ -14,7 +14,14 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from vision_contracts import AnalysisJob, AuditLog, Event, JobStatus, Severity
+from vision_contracts import (
+    AnalysisJob,
+    AuditLog,
+    CameraConfig,
+    Event,
+    JobStatus,
+    Severity,
+)
 
 from .repository import EventFilter
 
@@ -60,6 +67,15 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_occurred ON audit_log (occurred_at);
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log (action);
+CREATE TABLE IF NOT EXISTS cameras (
+    camera_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    location TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    fps REAL NOT NULL DEFAULT 1.0,
+    transport TEXT NOT NULL DEFAULT 'tcp'
+);
 """
 
 _MIGRATIONS = (
@@ -550,4 +566,66 @@ class SqliteAuditRepository(_SqliteBase):
             resource=row["resource"],
             detail=json.loads(detail) if detail else None,
             occurred_at=_parse_dt_required(row["occurred_at"]),
+        )
+
+
+class SqliteCameraRepository(_SqliteBase):
+    """Camera registry backed by SQLite (blueprint V-03).
+
+    Rows are replaced wholesale on ``upsert`` — a camera's configuration
+    is one immutable snapshot, not a set of independently mutated fields.
+    """
+
+    async def upsert(self, config: CameraConfig) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO cameras "
+                "(camera_id, name, url, location, enabled, fps, transport) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(camera_id) DO UPDATE SET "
+                "name = excluded.name, url = excluded.url, "
+                "location = excluded.location, enabled = excluded.enabled, "
+                "fps = excluded.fps, transport = excluded.transport",
+                (
+                    config.camera_id,
+                    config.name,
+                    config.url,
+                    config.location,
+                    1 if config.enabled else 0,
+                    config.fps,
+                    config.transport,
+                ),
+            )
+
+    async def get(self, camera_id: str) -> CameraConfig | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM cameras WHERE camera_id = ?", (camera_id,)
+            ).fetchone()
+        return self._to_camera(row) if row is not None else None
+
+    async def list(self) -> list[CameraConfig]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM cameras ORDER BY camera_id"
+            ).fetchall()
+        return [self._to_camera(row) for row in rows]
+
+    async def delete(self, camera_id: str) -> bool:
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM cameras WHERE camera_id = ?", (camera_id,)
+            )
+        return cursor.rowcount > 0
+
+    @staticmethod
+    def _to_camera(row: sqlite3.Row) -> CameraConfig:
+        return CameraConfig(
+            camera_id=row["camera_id"],
+            name=row["name"],
+            url=row["url"],
+            location=row["location"],
+            enabled=bool(row["enabled"]),
+            fps=row["fps"],
+            transport=row["transport"],
         )
