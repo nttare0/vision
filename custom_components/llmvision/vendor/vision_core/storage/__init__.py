@@ -8,12 +8,14 @@ from .repository import (
     EventRepository,
     JobStore,
     MediaStorage,
+    RuleRepository,
 )
 from .sqlite import (
     SqliteAuditRepository,
     SqliteCameraRepository,
     SqliteEventRepository,
     SqliteJobStore,
+    SqliteRuleRepository,
 )
 
 __all__ = [
@@ -25,8 +27,10 @@ __all__ = [
     "LocalMediaStorage",
     "MediaStorage",
     "MediaStorageError",
+    "RuleRepository",
     "SqliteAuditRepository",
     "SqliteCameraRepository",
     "SqliteEventRepository",
     "SqliteJobStore",
+    "SqliteRuleRepository",
 ]

@@ -9,6 +9,7 @@ from .cameras import CameraConfig, CameraState, CameraStatus
 from .audit import AuditLog
 from .detections import BoundingBox, Detection, Track
 from .geometry import Region
+from .rules import RuleConfig, RuleKind, RuleLine
 from .events import Event, Provenance, Severity
 from .jobs import AnalysisJob, JobStatus
 from .media import Frame, MediaReference, MediaSniff, sniff_media
@@ -32,6 +33,9 @@ __all__ = [
     "MediaSniff",
     "Provenance",
     "Region",
+    "RuleConfig",
+    "RuleKind",
+    "RuleLine",
     "Severity",
     "Source",
     "SourceType",

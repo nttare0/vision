@@ -25,7 +25,6 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import Any
 
 from vision_contracts import (
     AnalysisRequest,
@@ -37,7 +36,8 @@ from vision_contracts import (
 )
 
 from .sources import RTSPSource, SourceSession
-from .storage import CameraRepository, EventRepository, MediaStorage
+from .rules import RuleEngine
+from .storage import CameraRepository, EventRepository, MediaStorage, RuleRepository
 from .worker import SupportsDetection, event_from_result
 
 logger = logging.getLogger(__name__)
@@ -189,11 +189,16 @@ class CameraManager:
         event_interval: float = 60.0,
         reconnect_delay: float = 2.0,
         source_kwargs: dict | None = None,
+        rule_repo: RuleRepository | None = None,
     ) -> None:
         self._repo = repo
         self._detect_factory = detect_factory
         self._events = events
         self._media = media
+        # Rules (V-06): evaluated per frame when a rule repo and an
+        # events repo are present; ``None`` disables the feature.
+        self._rule_repo = rule_repo
+        self._engines: dict[str, RuleEngine] = {}
         # ``events`` repo + positive interval enable emission; ``0``
         # (or a missing repo) turns the feature off entirely.
         self._event_interval = event_interval if events is not None else 0.0
@@ -238,6 +243,56 @@ class CameraManager:
     async def list(self) -> list[tuple[CameraConfig, CameraStatus]]:
         configs = await self._repo.list()
         return [(c, await self._require_status(c.camera_id)) for c in configs]
+
+    # ------------------------------------------------------------------ #
+    # Rules (V-06)
+    # ------------------------------------------------------------------ #
+
+    @property
+    def supports_rules(self) -> bool:
+        """Whether this manager was built with a rule repository."""
+        return self._rule_repo is not None
+
+    @property
+    def rule_repo(self) -> RuleRepository | None:
+        """The rule repository this manager was built with, if any."""
+        return self._rule_repo
+
+    async def reload_rules(self, camera_id: str) -> None:
+        """Apply the stored rule set to a running session, if any.
+
+        Called by the rules API after every mutation so edits take
+        effect immediately — no camera restart needed. A session that
+        starts later loads the stored rules itself.
+        """
+        engine = self._engines.get(camera_id)
+        if engine is None or self._rule_repo is None:
+            return
+        engine.load(await self._rule_repo.list(camera_id=camera_id))
+
+    async def _build_engine(
+        self, camera_id: str, provenance: Provenance, st: CameraStatus
+    ) -> RuleEngine | None:
+        """Create the per-session rule engine, if any rules exist."""
+        if self._rule_repo is None or self._events is None:
+            return None
+        try:
+            rules = await self._rule_repo.list(camera_id=camera_id)
+        except Exception:  # noqa: BLE001 - rules are an optional layer
+            logger.warning("camera %s: rule load failed", camera_id, exc_info=True)
+            return None
+        if not rules:
+            return None
+        engine = RuleEngine(
+            camera_id=camera_id,
+            rules=rules,
+            events=self._events,
+            provenance=provenance,
+            media=self._media,
+            status=st,
+        )
+        self._engines[camera_id] = engine
+        return engine
 
     # ------------------------------------------------------------------ #
     # Lifecycle
@@ -377,14 +432,21 @@ class CameraManager:
                     if self._events is not None and self._event_interval > 0
                     else None
                 )
-                if window is not None:
-                    on_frame: Callable[..., Any] = window.observe
-                else:
+                engine = await self._build_engine(camera_id, provenance, st)
 
-                    def _health_frame(frame, detections, _st=st) -> None:
+                async def on_frame(
+                    frame,
+                    detections,
+                    _window=window,
+                    _engine=engine,
+                    _st=st,
+                ) -> None:
+                    if _window is not None:
+                        await _window.observe(frame, detections)
+                    else:
                         _record_frame(_st, detections)
-
-                    on_frame = _health_frame
+                    if _engine is not None:
+                        await _engine.evaluate(frame, detections)
 
                 session = SourceSession(
                     source_id=camera_id,
@@ -415,6 +477,7 @@ class CameraManager:
                                 camera_id,
                                 exc_info=True,
                             )
+                    self._engines.pop(camera_id, None)
                 if camera_id not in self._desired:
                     st.state = CameraState.STOPPED
                     return

@@ -39,7 +39,9 @@ Rules:
 | `retail` | `shelf_change` | `score`, `threshold`, `changed` | `ShelfChangeDetector` |
 | `retail` | `shelf_audit` | `score`, `changed` | `ShelfAuditor` (VLM description of what changed) |
 | `industrial` | `ppe_compliance` | `persons`, `compliant`, `violations` | `PPChecker` |
-| `industrial` | `zone_entry` | `entries`, `inside`, `entries_total` | `ZoneMonitor` |
+| `industrial` | `zone_entry` | `entries`, `inside`, `entries_total` | `ZoneMonitor`, or a user `RuleEngine` rule (V-06) |
+| `industrial` | `zone_exit` | `exits`, `inside` | `RuleEngine` (V-06) — the zone becoming empty |
+| `any` | `line_cross` | `crossings`, plus one key per direction name | `RuleEngine` (V-06) — direction from line geometry, never an LLM |
 | `industrial` | `equipment_state` | `areas_checked`, `changed_areas`, `max_score` | `EquipmentStateMonitor` |
 | `industrial` | `equipment_audit` | `max_score`, `changed_areas` | `EquipmentAuditor` (VLM description of what changed) |
 | `industrial` | `inspection_completed` | `items`, `passed`, `failed`, `score` | `ChecklistRun` |

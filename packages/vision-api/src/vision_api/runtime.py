@@ -221,9 +221,12 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
     # ByteTracker) from the factory — trackers are never shared between
     # cameras. Without a model the manager runs in health-only mode.
     from vision_core.cameras import CameraManager
-    from vision_core.storage import SqliteCameraRepository
+    from vision_core.storage import SqliteCameraRepository, SqliteRuleRepository
 
     cameras_repo = SqliteCameraRepository(_data_dir(resolved) / "cameras.db")
+    # Rules (V-06): same database as the camera registry — a rule always
+    # belongs to a camera row in this deployment.
+    rule_repo = SqliteRuleRepository(_data_dir(resolved) / "cameras.db")
     detector = _build_detector(resolved)
     detect_factory = None
     if detector is not None:
@@ -241,6 +244,7 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
         events=events,
         media=media,
         event_interval=event_interval,
+        rule_repo=rule_repo,
     )
 
     return create_app(

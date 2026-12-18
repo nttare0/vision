@@ -20,6 +20,7 @@ from vision_contracts import (
     CameraConfig,
     Event,
     JobStatus,
+    RuleConfig,
     Severity,
 )
 
@@ -76,6 +77,15 @@ CREATE TABLE IF NOT EXISTS cameras (
     fps REAL NOT NULL DEFAULT 1.0,
     transport TEXT NOT NULL DEFAULT 'tcp'
 );
+CREATE TABLE IF NOT EXISTS rules (
+    rule_id TEXT PRIMARY KEY,
+    camera_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rules_camera ON rules (camera_id);
 """
 
 _MIGRATIONS = (
@@ -629,3 +639,57 @@ class SqliteCameraRepository(_SqliteBase):
             fps=row["fps"],
             transport=row["transport"],
         )
+
+
+class SqliteRuleRepository(_SqliteBase):
+    """Configurable camera rules backed by SQLite (blueprint V-06).
+
+    The full ``RuleConfig`` rides in ``payload`` (JSON) — a rule row is
+    replaced wholesale on ``upsert``, matching the camera registry.
+    """
+
+    async def upsert(self, rule: RuleConfig) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO rules (rule_id, camera_id, name, kind, enabled, payload) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(rule_id) DO UPDATE SET "
+                "camera_id = excluded.camera_id, name = excluded.name, "
+                "kind = excluded.kind, enabled = excluded.enabled, "
+                "payload = excluded.payload",
+                (
+                    rule.rule_id,
+                    rule.camera_id,
+                    rule.name,
+                    rule.kind.value,
+                    1 if rule.enabled else 0,
+                    rule.model_dump_json(),
+                ),
+            )
+
+    async def get(self, rule_id: str) -> RuleConfig | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT payload FROM rules WHERE rule_id = ?", (rule_id,)
+            ).fetchone()
+        return RuleConfig.model_validate_json(row["payload"]) if row else None
+
+    async def list(self, *, camera_id: str | None = None) -> list[RuleConfig]:
+        with self._lock:
+            if camera_id is None:
+                rows = self._conn.execute(
+                    "SELECT payload FROM rules ORDER BY rule_id"
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT payload FROM rules WHERE camera_id = ? ORDER BY rule_id",
+                    (camera_id,),
+                ).fetchall()
+        return [RuleConfig.model_validate_json(r["payload"]) for r in rows]
+
+    async def delete(self, rule_id: str) -> bool:
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM rules WHERE rule_id = ?", (rule_id,)
+            )
+        return cursor.rowcount > 0

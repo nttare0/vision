@@ -14,6 +14,7 @@ Implements the core of blueprint §8 (API design):
 - ``GET  /api/v1/health`` → probe-safe component status and queue depth
 - ``GET  /api/v1/audit`` → audit trail (rejections and submissions)
 - ``/api/v1/cameras`` → registry CRUD + ``start``/``stop`` lifecycle (V-03)
+- ``/api/v1/rules`` → configurable zone/line rules CRUD (V-06)
 
 Data routes require a bearer token with a sufficient role (RBAC v1:
 ``reader``/``writer``/``admin``); ``/health`` (probes), ``/docs`` and
@@ -423,6 +424,16 @@ def create_app(
         from .cameras import register_camera_routes  # local: worker-only setups stay light
 
         register_camera_routes(app, manager=cameras, audit=audit, auth=auth)
+        if cameras.rule_repo is not None:
+            from .rules import register_rule_routes
+
+            register_rule_routes(
+                app,
+                repo=cameras.rule_repo,
+                manager=cameras,
+                audit=audit,
+                auth=auth,
+            )
 
     if rate_limit is not None:
         limiter = RateLimiter(rate_limit, rate_window)

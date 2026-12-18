@@ -108,7 +108,7 @@ processing, LLM-free deterministic detection path.
 |---|---|---|---|
 | **M1** | ~~No continuous session~~ **✅ fixed (V-03 + V-04)**: `CameraManager` runs registered cameras continuously (outer restart loop around `RTSPSource`'s own reconnect budget) with health reporting, **and** since V-04 each session aggregates detections into persisted `camera_observation` events (windowed, keyframed, restart-surviving) | fixed: `vision_core/cameras.py` (session hook → `event_from_result` → `EventRepository`) | P1 / **V-03** ✓ **V-04** ✓ |
 | **M2** | ~~No camera registry or lifecycle~~ **✅ fixed (V-03)**: `CameraConfig` contract + `CameraRepository` (SQLite) + `CameraManager` (start/stop/restart-on-update/health) + `/api/v1/cameras` CRUD & lifecycle routes | `vision_contracts/cameras.py`, `vision_core/cameras.py`, `vision_api/cameras.py`; tests: `test_camera_lifecycle.py` (14 cases) | **V-03** ✓ |
-| **M3** | No rules engine: `event_type = request.task`. Zone/line **primitives exist** (`Region` `vision_contracts/geometry.py:10`, `CountingLine` `vision_core/lines.py:16`, `ZoneMonitor` `vision_industrial/zones.py:51`, traffic directional counting) but are hard-wired inside domain modules — nothing lets a user configure a per-camera rule that emits an event | `worker.py:63`; event catalog in `event-schema.md` | Phase 2 |
+| **M3** | ~~No rules engine~~ **✅ fixed (V-06)**: `RuleEngine` (`vision_core/rules.py`) evaluates configured `RuleConfig`s per frame against the session's detections — `Region` zones (entry/exit) and `CountingLine` geometry (crossing direction), cooldowns, deterministic ids — persisted as canonical events; `/api/v1/rules` CRUD reloads the live engine | `vision_contracts/rules.py`, `vision_core/rules.py`, `vision_api/rules.py`; tests: `test_camera_rules.py` (15 cases) | **V-06** ✓ |
 | **M4** | ~~Tracker state leaked across image jobs~~ **✅ fixed (V-02)**: the worker's shared base pipeline is now built **without** a `ByteTracker`, so independent image jobs can never inherit track state; video jobs keep a fresh tracked pipeline per job via `detector_factory` | fixed in `build_worker_from_env` (`vision_api/runtime.py`); guarded by `test_image_base_pipeline_is_trackerless_and_factory_is_fresh` and `test_image_jobs_run_stateless_without_tracker_state` | **V-02** ✓ |
 | **M5** | Two disjoint event stores: headless `EventRepository` (SQLite) vs HA timeline (integration aiosqlite) — no sync or bridge; an HA event and a headless event are not visible to each other | `timeline.py:230` vs `storage/` | design decision needed |
 | **M6** | ~~No end-to-end test~~ **✅ fixed (V-05)**: `tests/test_e2e_camera_to_event.py` proves frame upload → detect job → worker → persisted event with evidence → **restart** → retrieval, through the real composition root | new e2e test (2 cases: full flow + replay-no-duplicate) | V-05 ✓ |
@@ -137,6 +137,14 @@ processing, LLM-free deterministic detection path.
   partial windows flushed on stop); 6 tests in
   `test_camera_events.py` including restart-survival over HTTP. Closes
   M1 and the last mile of Path C.
+
+- **V-06 — configurable zone/line rules: ✅ done** — `RuleConfig`
+  contract (region/line pairing, safe ids, cooldown), SQLite
+  `RuleRepository`, stateful `RuleEngine` in the session hook (entry /
+  exit / crossing with direction from `crossing_direction`, evidence
+  keyframe, per-kind cooldown, deterministic `rule:<id>:<kind>:w<b>`
+  ids), `/api/v1/rules` CRUD with audit + live engine reload; 15 tests
+  in `test_camera_rules.py`. Closes M3.
 
 ## 5. What not to change
 
