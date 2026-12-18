@@ -17,6 +17,13 @@ running. All routes live under `/api/v1`.
 | `GET` | `/api/v1/events` | bearer | List events (filter: `source_id`, `domain`, time window, cursor pagination) |
 | `GET` | `/api/v1/events/{event_id}` | bearer | One event |
 | `GET` | `/api/v1/audit` | bearer | Audit trail (`?action=`, `?limit=`); `503` when audit is not wired |
+| `POST` | `/api/v1/cameras` | bearer | Register a camera → `201` (`409` when the id exists) |
+| `GET` | `/api/v1/cameras` | bearer | List cameras with live health (`state`, `last_frame_at`, counters) |
+| `GET` | `/api/v1/cameras/{camera_id}` | bearer | One camera: registry row + runtime status |
+| `PUT` | `/api/v1/cameras/{camera_id}` | bearer | Replace configuration (`422` on id mismatch); a running camera restarts onto the new settings |
+| `DELETE` | `/api/v1/cameras/{camera_id}` | bearer | Stop any session and remove the camera → `204` |
+| `POST` | `/api/v1/cameras/{camera_id}/start` | bearer | Start the sampling session (`409` when disabled) |
+| `POST` | `/api/v1/cameras/{camera_id}/stop` | bearer | Stop the session (idempotent) |
 
 ## Authentication
 
@@ -125,3 +132,26 @@ success the job carries `event_id`: fetch the analysis result with
 `POST /api/v1/events` accepts the full [`event-schema`](event-schema.md)
 body and returns `202`. Re-sending the same `event_id` is a no-op success
 (edge sync depends on this).
+
+## Cameras
+
+Registry + lifecycle for RTSP sources (blueprint V-03):
+
+- **Register** (`POST /cameras`) stores `camera_id`, `name`, `url`
+  (`rtsp://`/`rtsps://`), `location`, `enabled`, `fps`, `transport`
+  (`tcp`/`udp`) — validation rejects anything else with `422`.
+- **Lifecycle is explicit**: registering never starts a stream;
+  `POST /{id}/start` spawns the session task, `POST /{id}/stop` cancels
+  it (idempotent). `enabled: false` cameras answer `409` on start.
+- **States**: `disabled` → `stopped` → `starting` → `running` (first
+  frame received) → `error` (session failed; the manager retries after
+  a delay while the camera is desired). `GET` reports `last_frame_at`,
+  `last_error`, `frames_processed`, `detections_total` and `restarts`.
+- **Update semantics**: `PUT` replaces the whole row; a *running*
+  camera is restarted onto the new configuration, a disabled one is
+  stopped.
+- **Model optional**: with `VISION_DETECTION_MODEL` set, each session
+  gets its own detection pipeline (fresh tracker per camera); without
+  it the manager runs health-only (frames counted, nothing inferred).
+- Mutations are audited as `camera.create` / `camera.update` /
+  `camera.delete` / `camera.start` / `camera.stop`.

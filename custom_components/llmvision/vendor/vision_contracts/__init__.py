@@ -5,6 +5,7 @@ Framework-independent by design: this package must never import
 """
 
 from .analysis import AnalysisRequest, AnalysisResult, Source, SourceType
+from .cameras import CameraConfig, CameraState, CameraStatus
 from .audit import AuditLog
 from .detections import BoundingBox, Detection, Track
 from .geometry import Region
@@ -20,6 +21,9 @@ __all__ = [
     "AnalysisResult",
     "AuditLog",
     "BoundingBox",
+    "CameraConfig",
+    "CameraState",
+    "CameraStatus",
     "Detection",
     "Event",
     "Frame",

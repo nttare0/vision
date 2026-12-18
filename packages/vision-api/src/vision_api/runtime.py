@@ -216,6 +216,24 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
         resolved.get("VISION_MEDIA_MAX_DURATION_SECONDS") or 300
     )
 
+    # Camera registry + lifecycle (V-03). When a detection model is
+    # configured, each camera session gets its OWN pipeline (fresh
+    # ByteTracker) from the factory — trackers are never shared between
+    # cameras. Without a model the manager runs in health-only mode.
+    from vision_core.cameras import CameraManager
+    from vision_core.storage import SqliteCameraRepository
+
+    cameras_repo = SqliteCameraRepository(_data_dir(resolved) / "cameras.db")
+    detector = _build_detector(resolved)
+    detect_factory = None
+    if detector is not None:
+        from vision_detect import ByteTracker, DetectionPipeline
+
+        def detect_factory(detector=detector):
+            return DetectionPipeline(detector.detector, tracker=ByteTracker())
+
+    cameras = CameraManager(cameras_repo, detect_factory=detect_factory)
+
     return create_app(
         worker=build_worker_from_env(resolved),
         jobs=jobs,
@@ -229,6 +247,7 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
         media_max_bytes=media_max_bytes,
         media_max_total_bytes=media_max_total_bytes,
         media_max_duration_seconds=media_max_duration_seconds,
+        cameras=cameras,
     )
 
 

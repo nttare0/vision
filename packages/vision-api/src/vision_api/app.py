@@ -13,6 +13,7 @@ Implements the core of blueprint §8 (API design):
 - ``GET  /api/v1/media?uri=…`` → fetch a stored asset (auth required)
 - ``GET  /api/v1/health`` → probe-safe component status and queue depth
 - ``GET  /api/v1/audit`` → audit trail (rejections and submissions)
+- ``/api/v1/cameras`` → registry CRUD + ``start``/``stop`` lifecycle (V-03)
 
 Data routes require a bearer token with a sufficient role (RBAC v1:
 ``reader``/``writer``/``admin``); ``/health`` (probes), ``/docs`` and
@@ -20,14 +21,15 @@ Data routes require a bearer token with a sufficient role (RBAC v1:
 rate limiter guards data routes (health probes exempt).
 
 Deliberately deferred (blueprint Phase 4 remainder): tenant isolation,
-OIDC / external identity, per-token quotas, source/device registration,
-metrics, realtime WebSocket, webhooks.
+OIDC / external identity, per-token quotas, metrics, realtime WebSocket,
+webhooks.
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import io
 import logging
@@ -382,6 +384,7 @@ def create_app(
     media_max_bytes: int = 20 * 1024 * 1024,
     media_max_total_bytes: int = 512 * 1024 * 1024,
     media_max_duration_seconds: int = 300,
+    cameras=None,
 ) -> FastAPI:
     """Build the FastAPI application around injected platform components.
 
@@ -401,11 +404,25 @@ def create_app(
     records = tokens_from_config(api_token, tokens)
     auth = _auth_dependency(records, audit)
 
+    lifespan = None
+    if cameras is not None:
+
+        @contextlib.asynccontextmanager
+        async def lifespan(_app):
+            yield
+            await cameras.stop_all()
+
     app = FastAPI(
         title="Vision Platform API",
         version="1.0.0",
         description="Versioned HTTP API for analysis jobs and events.",
+        lifespan=lifespan,
     )
+
+    if cameras is not None:
+        from .cameras import register_camera_routes  # local: worker-only setups stay light
+
+        register_camera_routes(app, manager=cameras, audit=audit, auth=auth)
 
     if rate_limit is not None:
         limiter = RateLimiter(rate_limit, rate_window)
