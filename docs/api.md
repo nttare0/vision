@@ -162,3 +162,29 @@ Registry + lifecycle for RTSP sources (blueprint V-03):
   `last_event_at` for the current run.
 - Mutations are audited as `camera.create` / `camera.update` /
   `camera.delete` / `camera.start` / `camera.stop`.
+
+## Rules
+
+Configurable per-camera zone/line rules (blueprint V-06, gap M3):
+
+- **Create** (`POST /rules`) stores a `RuleConfig`: `rule_id`,
+  `camera_id` (must exist → else `404`), `name`, `kind`
+  (`zone_entry` | `zone_exit` | `line_cross`), plus the geometry —
+  `region` (normalized rect) for zone kinds, `line` (segment with
+  `forward`/`backward` direction names) for `line_cross`. Pairing is
+  validated (`422`); `label` scopes a rule to one detection class,
+  `cooldown_s` (default 60) rate-limits emissions per rule+kind.
+- **Read** (`GET /rules`, `GET /rules/{id}`) lists/gets rules, optional
+  `?camera_id=` filter. **Update** (`PUT /rules/{id}`) replaces the row
+  (body `rule_id` must match the URL → else `422`); **delete**
+  (`DELETE /rules/{id}` → `204`).
+- **Live reload**: every mutation reloads the camera's running rule
+  engine — edits apply to an active session without a restart.
+- **Emission**: each state transition (entry, exit, crossing) becomes
+  one event with a deterministic id `rule:<rule_id>:<kind>:w<bucket>`
+  (replay overwrites, never duplicates), `severity: warning` by
+  default, the triggering detections on the event, and the frame as an
+  `asset://rules/...` keyframe. Query via
+  `GET /api/v1/events?event_type=zone_entry`.
+- Mutations are audited as `rule.create` / `rule.update` /
+  `rule.delete`.

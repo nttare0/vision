@@ -6,6 +6,7 @@ from .cameras import CameraDisabled, CameraManager, CameraNotFound
 from .imaging import region_mean_diff
 from .lines import CountingLine, crossing_direction
 from .pipeline import VisionEngine
+from .rules import RuleEngine
 from .providers import (
     ProviderCapabilities,
     ProviderError,
@@ -37,6 +38,7 @@ __all__ = [
     "ProviderRequest",
     "ProviderResponse",
     "ProviderRouter",
+    "RuleEngine",
     "TrackedObject",
     "VisionEngine",
     "VisionProvider",
