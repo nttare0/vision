@@ -433,6 +433,18 @@
                             "timeline_summary_prompt": "The instruction given to the model to generate a summary of today's events."
                         }
                     },
+                    "sync_section": {
+                        "name": "Headless sync",
+                        "description": "Optionally forward every timeline event to a headless LLM Vision platform for unified querying, acknowledgement and webhooks. Leave the URL empty to disable.",
+                        "data": {
+                            "headless_url": "Platform base URL",
+                            "headless_token": "Platform API token"
+                        },
+                        "data_description": {
+                            "headless_url": "Base URL of the headless platform, e.g. http://192.168.1.10:8080. Events are POSTed to /api/v1/events (idempotent — re-sync never duplicates).",
+                            "headless_token": "Bearer token for the platform API (VISION_API_TOKEN or a role token)."
+                        }
+                    },
                     "memory_section": {
                         "name": "Memory (Beta)",
                         "description": "Content in memory syncs across providers and is used to provide additional context to the model.",

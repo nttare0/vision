@@ -140,6 +140,12 @@ success the job carries `event_id`: fetch the analysis result with
 body and returns `202`. Re-sending the same `event_id` is a no-op success
 (edge sync depends on this).
 
+Two producers rely on that idempotency: the edge re-push (V-07) and the
+HA integration's timeline sync (V-10) — with `headless_url` +
+`headless_token` set in Settings → Headless sync, every new HA timeline
+event arrives here with its `uid` as `event_id` and immediately gains
+ack, webhook and dashboard visibility.
+
 ## Cameras
 
 Registry + lifecycle for RTSP sources (blueprint V-03):

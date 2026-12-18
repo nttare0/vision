@@ -110,7 +110,7 @@ processing, LLM-free deterministic detection path.
 | **M2** | ~~No camera registry or lifecycle~~ **✅ fixed (V-03)**: `CameraConfig` contract + `CameraRepository` (SQLite) + `CameraManager` (start/stop/restart-on-update/health) + `/api/v1/cameras` CRUD & lifecycle routes | `vision_contracts/cameras.py`, `vision_core/cameras.py`, `vision_api/cameras.py`; tests: `test_camera_lifecycle.py` (14 cases) | **V-03** ✓ |
 | **M3** | ~~No rules engine~~ **✅ fixed (V-06)**: `RuleEngine` (`vision_core/rules.py`) evaluates configured `RuleConfig`s per frame against the session's detections — `Region` zones (entry/exit) and `CountingLine` geometry (crossing direction), cooldowns, deterministic ids — persisted as canonical events; `/api/v1/rules` CRUD reloads the live engine | `vision_contracts/rules.py`, `vision_core/rules.py`, `vision_api/rules.py`; tests: `test_camera_rules.py` (15 cases) | **V-06** ✓ |
 | **M4** | ~~Tracker state leaked across image jobs~~ **✅ fixed (V-02)**: the worker's shared base pipeline is now built **without** a `ByteTracker`, so independent image jobs can never inherit track state; video jobs keep a fresh tracked pipeline per job via `detector_factory` | fixed in `build_worker_from_env` (`vision_api/runtime.py`); guarded by `test_image_base_pipeline_is_trackerless_and_factory_is_fresh` and `test_image_jobs_run_stateless_without_tracker_state` | **V-02** ✓ |
-| **M5** | Two disjoint event stores: headless `EventRepository` (SQLite) vs HA timeline (integration aiosqlite) — no sync or bridge; an HA event and a headless event are not visible to each other | `timeline.py:230` vs `storage/` | design decision needed |
+| **M5** | ~~Two disjoint event stores~~ **✅ fixed (V-10)**: one-way sync bridge — every HA timeline insert is forwarded to the headless `EventRepository` through the idempotent `POST /api/v1/events` (`uid` as `event_id`); optional `headless_url`/`headless_token` in Settings, off by default | `timeline.py:_insert_event` → `headless_sync.py` → `POST /api/v1/events` | **V-10** ✓ |
 | **M6** | ~~No end-to-end test~~ **✅ fixed (V-05)**: `tests/test_e2e_camera_to_event.py` proves frame upload → detect job → worker → persisted event with evidence → **restart** → retrieval, through the real composition root | new e2e test (2 cases: full flow + replay-no-duplicate) | V-05 ✓ |
 | **M7** | ~~Two parallel FFmpeg sampling implementations~~ **✅ fixed (V-09)**: one command builder (`image2pipe_command` + `keyframe_image2pipe_command` in `vision_core/media/ffmpeg.py`) serves clip sampling, `RTSPSource` and the HA integration's `add_video` (via the vendored copy); HA's private JPEG scanner replaced by the shared `JpegSplitter` | golden argv tests in `test_ffmpeg_commands.py` pin all three shapes; source-identity check proves no private copies remain | **V-09** ✓ |
 
@@ -167,6 +167,13 @@ processing, LLM-free deterministic detection path.
   shared `JpegSplitter` replacing `media_handlers`' private
   `find_jpeg_frames`; golden-argv + identity tests in
   `test_ffmpeg_commands.py`. Closes M7.
+- **V-10 — one-way sync bridge to headless: ✅ done** — Settings →
+  Headless sync (`headless_url` + `headless_token`, off by default);
+  each successful timeline insert fire-and-forget POSTs to the existing
+  idempotent `POST /api/v1/events` with `uid` as `event_id` (mapping
+  `build_event_payload` golden-tested + contract-validated, ~5s bounded,
+  failures never touch the timeline write; `key_frame` dropped —
+  HA-local media). Headless side: zero code changes. Closes M5.
 
 ## 5. What not to change
 
