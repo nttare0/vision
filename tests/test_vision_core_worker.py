@@ -345,7 +345,7 @@ class TestCrashRecoveryAndBackoff:
 # ONNX detection path (vision-detect): local inference, no provider call
 # --------------------------------------------------------------------------- #
 class TestDetectPath:
-    def _pipeline(self):
+    def _pipeline(self, *, tracked: bool = True):
         try:
             import onnxruntime  # noqa: F401
             import scipy  # noqa: F401
@@ -357,7 +357,7 @@ class TestDetectPath:
                 REPO_ROOT / "tests" / "fixtures" / "toy_yolo.onnx",
                 labels=["person", "car", "dog"],
             ),
-            tracker=ByteTracker(),
+            tracker=ByteTracker() if tracked else None,
         )
 
     async def test_detect_task_runs_locally_without_provider(self, tmp_path):
@@ -406,6 +406,42 @@ class TestDetectPath:
         import io as _io
 
         assert Image.open(_io.BytesIO(rendered)).size == (20, 10)
+
+    async def test_image_jobs_run_stateless_without_tracker_state(self, tmp_path):
+        """V-02 (gap M4): independent image jobs share no tracker state.
+
+        The shipped wiring gives the worker a tracker-less base pipeline;
+        a track id on a single-frame job could only ever be state inherited
+        from an earlier job, so it must never appear.
+        """
+        from unittest.mock import AsyncMock
+
+        media = LocalMediaStorage(tmp_path / "media")
+        await media.put("asset://frames/f.png", _png_bytes())
+        events = SqliteEventRepository(tmp_path / "events.db")
+        engine = VisionEngine(
+            ProviderRouter(MockProvider(text="should not run")), default_model="mock"
+        )
+        engine.analyze = AsyncMock(side_effect=AssertionError("VLM must not run"))
+        worker = AnalysisWorker(
+            engine=engine,
+            jobs=SqliteJobStore(tmp_path / "jobs.db"),
+            events=events,
+            media=media,
+            detector=self._pipeline(tracked=False),
+        )
+        for _ in range(2):  # two sequential jobs through the same worker
+            await worker.submit(
+                _request(task="detect", media=["asset://frames/f.png"], prompt="")
+            )
+            job = await worker.run_once()
+            assert job is not None
+            assert job.status is JobStatus.SUCCEEDED
+            event = await events.get(job.event_id)
+            assert event is not None
+            assert event.detections
+            assert all(d.track_id is None for d in event.detections)
+        engine.analyze.assert_not_awaited()
 
     async def test_detect_without_detector_falls_back_to_vlm(self, tmp_path):
         events = SqliteEventRepository(tmp_path / "events.db")

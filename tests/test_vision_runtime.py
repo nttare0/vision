@@ -86,6 +86,31 @@ class TestBuildWorkerFromEnv:
         worker = build_worker_from_env(env)  # same directory — no conflict
         assert worker is not None
 
+    def test_image_base_pipeline_is_trackerless_and_factory_is_fresh(
+        self, tmp_path, monkeypatch
+    ):
+        """V-02 (gap M4): image jobs share a tracker-less base pipeline.
+
+        The shared base that serves image jobs must carry no ByteTracker
+        (nothing to inherit across independent jobs), while the video
+        factory yields a fresh tracked pipeline on every call.
+        """
+        from types import SimpleNamespace
+
+        from vision_api import runtime
+
+        fake = SimpleNamespace(detector=object(), model_name="toy")
+        monkeypatch.setattr(runtime, "_build_detector", lambda env: fake)
+        worker = build_worker_from_env(_env(tmp_path))
+        # Shared base (image path): stateless by construction.
+        assert worker._detector.tracker is None
+        # Video factory: fresh tracker per call, never shared.
+        first = worker._detector_factory()
+        second = worker._detector_factory()
+        assert first.tracker is not None
+        assert second.tracker is not None
+        assert first.tracker is not second.tracker
+
 
 class TestWorkerLoop:
     async def test_processes_queued_jobs_then_stops(self, tmp_path):

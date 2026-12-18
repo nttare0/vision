@@ -15,7 +15,7 @@ Companion to [`architecture.md`](architecture.md) (package & job view) and
 | 1 | Submit | `POST /api/v1/analysis-jobs` → `vision_api/app.py:475` → `AnalysisWorker.submit` (`vision_core/worker.py:261`) | Returns `202` + job id; `Idempotency-Key` header supported |
 | 2 | Claim & execute | `worker_loop` (`vision_api/runtime.py:230`) → `run_once` → `_execute` (`worker.py:302`) | Periodic stale-job recovery (`recover_stale`) and retention sweeps |
 | 3 | Detect | image → `_run_detection` (`worker.py:341`); video → `_run_video_detection` (`worker.py:385`) | Video: bounded FFmpeg sampling (`_sample_video_bytes`, `worker.py:451`), frames analyzed strictly sequentially, best frame annotated (`_store_annotation`, `worker.py:475`) |
-| 4 | Track | `DetectionPipeline` (`vision_detect/pipeline.py:19`) + `ByteTracker` (`vision_detect/tracker.py`) | One pipeline **per video job** via `detector_factory` (`runtime.py:172`, used at `worker.py:405`) — see gap **M4** for the image path |
+| 4 | Track | `DetectionPipeline` (`vision_detect/pipeline.py:19`) + `ByteTracker` (`vision_detect/tracker.py`) | One pipeline **per video job** via `detector_factory` (`runtime.py`, used at `worker.py:405`); image jobs share a **tracker-less** base pipeline (V-02) |
 | 5 | Normalize → event | `event_from_result` (`worker.py:46`) | `event_id = request_id` (replay overwrites, never duplicates); detections ride along; detector counts become `count.<label>` metrics; `asset_refs` = request media + annotated frame |
 | 6 | Persist | `EventRepository` (`storage/repository.py:32`) → SQLite (`storage/sqlite.py`); jobs in `JobStore` (`repository.py:47`) | Job states `QUEUED → RUNNING → SUCCEEDED \| FAILED \| CANCELLED`, retry with dead-letter |
 | 7 | Read back | `GET /api/v1/events` (`app.py:541`), `GET /api/v1/events/{id}` (`app.py:572`), `GET /api/v1/audit` (`app.py:579`) | Events queried by source/domain/time |
@@ -95,24 +95,24 @@ processing, LLM-free deterministic detection path.
 | **M1** | The RTSP path never reaches storage: the role prints and exits after ≤60 frames — no continuous session, no events, no reconnect-to-event loop | `runtime.py:274-321` | P1 / V-03 |
 | **M2** | No camera registry or lifecycle: `source_id` is a free-form string; no start/stop/pause/resume/health anywhere in the tree | no `CameraRegistry` symbol exists | V-03 |
 | **M3** | No rules engine: `event_type = request.task`. Zone/line **primitives exist** (`Region` `vision_contracts/geometry.py:10`, `CountingLine` `vision_core/lines.py:16`, `ZoneMonitor` `vision_industrial/zones.py:51`, traffic directional counting) but are hard-wired inside domain modules — nothing lets a user configure a per-camera rule that emits an event | `worker.py:63`; event catalog in `event-schema.md` | Phase 2 |
-| **M4** | **Tracker state leaks across image jobs**: the base pipeline is built **with** a `ByteTracker` (`runtime.py:151`) and is shared by every image job (`worker.py:365` → `self._detector.detect`), while only video jobs get a fresh pipeline through the factory (`runtime.py:172`). Interleaved `frame_id`s (`request_id` per image) corrupt track ids across independent jobs. | as cited | **V-02** |
+| **M4** | ~~Tracker state leaked across image jobs~~ **✅ fixed (V-02)**: the worker's shared base pipeline is now built **without** a `ByteTracker`, so independent image jobs can never inherit track state; video jobs keep a fresh tracked pipeline per job via `detector_factory` | fixed in `build_worker_from_env` (`vision_api/runtime.py`); guarded by `test_image_base_pipeline_is_trackerless_and_factory_is_fresh` and `test_image_jobs_run_stateless_without_tracker_state` | **V-02** ✓ |
 | **M5** | Two disjoint event stores: headless `EventRepository` (SQLite) vs HA timeline (integration aiosqlite) — no sync or bridge; an HA event and a headless event are not visible to each other | `timeline.py:230` vs `storage/` | design decision needed |
 | **M6** | No end-to-end test: nothing proves camera input → event persisted → restart → still readable with assets intact (40 test files, all component-level) | `tests/` listing | V-05 |
 | **M7** | Two parallel FFmpeg sampling implementations: `sources/rtsp.py` (headless) vs `media_handlers.record` (HA) — behavior can drift between them | both cited above | consolidate later |
 
 ## 4. Recommended next tickets (exact files)
 
-1. **V-02 — tracker isolation** (do next): make the image path stateless
-   (`tracker=None`) or factory-scoped — touch `runtime.py:151/172`,
-   `worker.py:365`; tests: two interleaved image jobs and two sequential
-   video jobs must not share track ids.
-2. **V-05 — end-to-end proof**: submit an image/video job → poll
+- **V-02 — tracker isolation: ✅ done** — image jobs run on a tracker-less
+  base pipeline; video jobs get a fresh `ByteTracker` per clip
+  (`build_worker_from_env` in `vision_api/runtime.py`), with regression
+  tests in `test_vision_runtime.py` and `test_vision_core_worker.py`.
+1. **V-05 — end-to-end proof**: submit an image/video job → poll
    `GET /api/v1/events/{id}` → restart the worker → event and `asset://`
    refs still readable. Temp SQLite + fake detector; no real camera required.
-3. **V-03 — camera lifecycle**: registry row (id, url, enabled, fps,
+2. **V-03 — camera lifecycle**: registry row (id, url, enabled, fps,
    transport) + session manager wrapping `SourceSession`, health =
    last-frame timestamp + last error; closes M1 + M2.
-4. **V-04 — persistent camera events**: emit `Event` from the `SourceSession`
+3. **V-04 — persistent camera events**: emit `Event` from the `SourceSession`
    frame hook through `event_from_result` (deterministic id from
    `source_id` + time window), keyframe as `asset_refs`; closes the last
    mile of Path C.
