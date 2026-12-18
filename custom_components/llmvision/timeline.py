@@ -7,6 +7,7 @@ import re
 import json
 import asyncio
 from .const import DOMAIN, CONF_RETENTION_TIME, CONF_TIMELINE_LANGUAGE
+from .headless_sync import schedule_sync
 from homeassistant.util import dt as dt_util
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
@@ -874,6 +875,13 @@ class Timeline:
                 )
                 await db.commit()
                 await self.load_events()
+                # One-way sync to the headless platform (M5, V-10):
+                # fire-and-forget; a missing or dead endpoint must never
+                # affect the timeline write that just succeeded.
+                try:
+                    schedule_sync(self.hass, event, self._config_entry)
+                except Exception:  # noqa: BLE001 - sync is best-effort
+                    _LOGGER.warning("headless sync scheduling failed", exc_info=True)
         except aiosqlite.Error as e:
             _LOGGER.error(f"Error inserting event into database: {e}")
 

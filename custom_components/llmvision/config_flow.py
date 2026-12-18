@@ -27,6 +27,8 @@ from .const import (
     DOMAIN,
     CONF_PROVIDER,
     CONF_API_KEY,
+    CONF_HEADLESS_URL,
+    CONF_HEADLESS_TOKEN,
     CONF_IP_ADDRESS,
     CONF_PORT,
     CONF_HTTPS,
@@ -1457,6 +1459,18 @@ class llmvisionConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         }
                     ),
                     {"collapsed": True},
+                ),
+                vol.Optional("sync_section"): section(
+                    vol.Schema(
+                        {
+                            vol.Optional(CONF_HEADLESS_URL): selector(
+                                {"text": {"type": "url"}}
+                            ),
+                            vol.Optional(CONF_HEADLESS_TOKEN): selector(
+                                {"text": {"type": "password"}}
+                            ),
+                        }
+                    ),
                 ),
                 vol.Optional("privacy_section"): section(
                     vol.Schema(
