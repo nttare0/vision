@@ -163,21 +163,26 @@ def build_worker_from_env(env: Mapping[str, str] | None = None) -> AnalysisWorke
     jobs, events, audit, media = _build_stores(resolved)
     detector = _build_detector(resolved)
     # Video jobs get one fresh pipeline (and ByteTracker) per clip when
-    # a model is configured: track ids stay session-scoped (step 4).
+    # a model is configured: track ids stay session-scoped (step 4). The
+    # shared base pipeline that serves image jobs is kept tracker-less so
+    # independent image jobs can never inherit each other's tracker state
+    # (blueprint V-02, gap M4 in docs/camera-to-event-pipeline.md).
     factory = None
+    worker_detector = detector
     if detector is not None:
+        from vision_detect import ByteTracker, DetectionPipeline
 
         def factory(detector=detector):
-            from vision_detect import ByteTracker, DetectionPipeline
-
             return DetectionPipeline(detector.detector, tracker=ByteTracker())
+
+        worker_detector = DetectionPipeline(detector.detector)
 
     return AnalysisWorker(
         engine=_build_engine(resolved),
         jobs=jobs,
         events=events,
         media=media,
-        detector=detector,
+        detector=worker_detector,
         detector_factory=factory,
         audit=audit,
     )
