@@ -41,6 +41,9 @@ individual decision records live in [`adr/`](adr/README.md).
 - **Jobs**: `QUEUED → RUNNING → SUCCEEDED | FAILED | CANCELLED` (enforced state machine; retries re-queue up to `max_attempts`, then dead-letter with `error_category`)
 - **Events**: written once, idempotent by `event_id` on ingest; queried by source/domain/time
 - **HA**: service calls go core-first; any exception falls back to the legacy path unchanged
+- **Camera path**: the RTSP/camera → detection → event trace, with its
+  missing links, is mapped in
+  [`camera-to-event-pipeline.md`](camera-to-event-pipeline.md)
 
 ## Domain modules
 
