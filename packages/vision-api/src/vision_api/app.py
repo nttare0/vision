@@ -497,6 +497,16 @@ def create_app(
             components["detector"] = ComponentHealth(
                 status="error", detail=str(exc)[:200]
             )
+        if cameras is not None:
+            try:
+                # Read-path check only — ids, states and counters stay
+                # on the authenticated fleet endpoint (V-08).
+                await cameras.list()
+                components["cameras"] = ComponentHealth(status="ok")
+            except Exception as exc:  # noqa: BLE001
+                components["cameras"] = ComponentHealth(
+                    status="error", detail=str(exc)[:200]
+                )
         overall = (
             "ok" if all(c.status == "ok" for c in components.values()) else "degraded"
         )

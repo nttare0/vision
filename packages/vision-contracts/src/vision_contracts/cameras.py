@@ -44,6 +44,10 @@ class CameraConfig(BaseModel):
                 "camera_id must start with alphanumeric and contain only "
                 "letters, digits, '.', '_' or '-'"
             )
+        if value == "health":
+            # GET /api/v1/cameras/health is the fleet health endpoint
+            # (V-08) — a camera with this id would be unreachable.
+            raise ValueError("camera_id 'health' is reserved")
         return value
 
     @field_validator("url")

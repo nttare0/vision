@@ -8,12 +8,12 @@ in-memory status — it is runtime truth, never persisted.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 
-from vision_contracts import AuditLog, CameraConfig, CameraStatus
+from vision_contracts import AuditLog, CameraConfig, CameraState, CameraStatus
 from vision_core.cameras import CameraDisabled, CameraManager, CameraNotFound
 
 from .auth import TokenIdentity
@@ -61,6 +61,90 @@ def _view(config: CameraConfig, cam_status: CameraStatus) -> CameraView:
     )
 
 
+class CameraAttention(BaseModel):
+    """One camera that needs a human's eyes (V-08)."""
+
+    camera_id: str
+    state: str
+    reason: str  # "error" | "stale-frame"
+    last_error: str | None = None
+    last_frame_at: datetime | None = None
+
+
+class FleetHealth(BaseModel):
+    """Aggregated camera health — the data a dashboard renders."""
+
+    generated_at: datetime
+    totals: dict[str, int]
+    counters: dict[str, int]
+    attention: list[CameraAttention]
+
+
+def fleet_health(
+    entries: list[tuple[CameraConfig, CameraStatus]],
+    *,
+    now: datetime | None = None,
+) -> FleetHealth:
+    """Aggregate registry + runtime status into a fleet snapshot.
+
+    ``attention`` flags cameras that are in ``error`` state, or
+    ``running`` without a frame inside the staleness budget
+    (``max(5 s, 3 / fps)`` — three expected frame intervals, floored
+    so slow cameras aren't spammed). Deterministic order.
+    """
+    now = now or datetime.now(timezone.utc)
+    totals = {
+        "total": len(entries),
+        "disabled": 0,
+        "stopped": 0,
+        "starting": 0,
+        "running": 0,
+        "error": 0,
+    }
+    counters = {
+        "frames_processed": 0,
+        "detections_total": 0,
+        "restarts": 0,
+        "events_emitted": 0,
+    }
+    attention: list[CameraAttention] = []
+    for config, st in entries:
+        totals[st.state.value] = totals.get(st.state.value, 0) + 1
+        counters["frames_processed"] += st.frames_processed
+        counters["detections_total"] += st.detections_total
+        counters["restarts"] += st.restarts
+        counters["events_emitted"] += st.events_emitted
+        reason: str | None = None
+        if st.state is CameraState.ERROR:
+            reason = "error"
+        elif st.state is CameraState.RUNNING:
+            stale_after = max(5.0, 3.0 / config.fps)
+            age = (
+                (now - st.last_frame_at).total_seconds()
+                if st.last_frame_at is not None
+                else float("inf")
+            )
+            if age > stale_after:
+                reason = "stale-frame"
+        if reason is not None:
+            attention.append(
+                CameraAttention(
+                    camera_id=config.camera_id,
+                    state=st.state.value,
+                    reason=reason,
+                    last_error=st.last_error,
+                    last_frame_at=st.last_frame_at,
+                )
+            )
+    attention.sort(key=lambda a: a.camera_id)
+    return FleetHealth(
+        generated_at=now,
+        totals=totals,
+        counters=counters,
+        attention=attention,
+    )
+
+
 def register_camera_routes(app, *, manager: CameraManager, audit=None, auth) -> None:
     """Attach ``/api/v1/cameras`` to ``app``.
 
@@ -102,6 +186,13 @@ def register_camera_routes(app, *, manager: CameraManager, audit=None, auth) -> 
             _view(config, cam_status)
             for config, cam_status in await manager.list()
         ]
+
+    @router.get("/health", response_model=FleetHealth)
+    async def camera_fleet_health(
+        _identity: TokenIdentity = Depends(auth),
+    ) -> FleetHealth:
+        """Fleet-wide health snapshot for dashboards (V-08)."""
+        return fleet_health(await manager.list())
 
     @router.get("/{camera_id}", response_model=CameraView)
     async def get_camera(
