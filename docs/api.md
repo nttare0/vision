@@ -153,5 +153,12 @@ Registry + lifecycle for RTSP sources (blueprint V-03):
 - **Model optional**: with `VISION_DETECTION_MODEL` set, each session
   gets its own detection pipeline (fresh tracker per camera); without
   it the manager runs health-only (frames counted, nothing inferred).
+- **Events** (V-04): with a model configured, detections from a running
+  session aggregate into one `camera_observation` event per time window
+  (`VISION_CAMERA_EVENT_INTERVAL`, default 60 s; `0` disables), with the
+  best-frame JPEG as `asset_refs` and `count.<label>` metrics. Query
+  them via `GET /api/v1/events?source_id={camera_id}` — they persist
+  across API restarts. Camera status reports `events_emitted` and
+  `last_event_at` for the current run.
 - Mutations are audited as `camera.create` / `camera.update` /
   `camera.delete` / `camera.start` / `camera.stop`.

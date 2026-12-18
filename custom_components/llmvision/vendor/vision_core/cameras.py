@@ -1,4 +1,4 @@
-"""Camera lifecycle manager: registry, sessions and health (blueprint V-03).
+"""Camera lifecycle manager: registry, sessions, health and events (V-03/V-04).
 
 One asyncio task per running camera wraps ``RTSPSource`` (bounded
 FFmpeg sampling with its own reconnect budget) in a ``SourceSession``
@@ -13,38 +13,39 @@ The manager adds the outer loop the source cannot provide itself:
 * **health** — ``CameraStatus``: state, last frame, errors, counters
 * **isolation** — ``detect_factory`` builds a *fresh* pipeline (and
   therefore a fresh tracker) per camera session, never shared state
+* **events** — detections are aggregated into time windows and emitted
+  as canonical ``Event``s (deterministic id per camera+window, keyframe
+  evidence in ``asset_refs``), persisted behind ``EventRepository``
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import Protocol
+from typing import Any
 
-from vision_contracts import CameraConfig, CameraState, CameraStatus
+from vision_contracts import (
+    AnalysisRequest,
+    AnalysisResult,
+    CameraConfig,
+    CameraState,
+    CameraStatus,
+    Provenance,
+)
 
 from .sources import RTSPSource, SourceSession
-from .storage import CameraRepository
+from .storage import CameraRepository, EventRepository, MediaStorage
+from .worker import SupportsDetection, event_from_result
 
 logger = logging.getLogger(__name__)
 
 DetectFn = Callable[..., list]
-
-
-class SupportsDetection(Protocol):
-    """What ``detect_factory`` must return — a pipeline with ``detect``.
-
-    ``vision_detect.DetectionPipeline`` satisfies it structurally; the
-    factory exists so every camera session gets its own instance (and
-    therefore its own tracker).
-    """
-
-    def detect(self, data: bytes, *, frame_id: str) -> list: ...
-
-
 DetectFactory = Callable[[], SupportsDetection]
+
+_EVENT_TASK = "camera_observation"
 
 
 class CameraNotFound(Exception):
@@ -72,6 +73,109 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _record_frame(st: CameraStatus, detections) -> None:
+    """Health bookkeeping for every observed frame (V-03)."""
+    if st.state is CameraState.STARTING:
+        st.state = CameraState.RUNNING  # first frame = alive
+    st.last_frame_at = _utcnow()
+    st.frames_processed += 1
+    st.detections_total += len(detections)
+
+
+class _ObservationWindow:
+    """Accumulates one wall-clock bucket of detections into one event.
+
+    The event id is deterministic (``cam:{camera_id}:w{bucket}``), so a
+    restart mid-window re-emits into the same row instead of duplicating
+    — ``EventRepository.add`` is an upsert. Empty windows emit nothing.
+    """
+
+    def __init__(
+        self,
+        *,
+        camera_id: str,
+        interval: float,
+        events: EventRepository,
+        media: MediaStorage | None,
+        provenance: Provenance,
+        status: CameraStatus,
+    ) -> None:
+        self._camera_id = camera_id
+        self._interval = interval
+        self._events = events
+        self._media = media
+        self._provenance = provenance
+        self._status = status
+        self._bucket: int | None = None
+        self._detections: list = []
+        self._best_frame: bytes | None = None
+        self._best_count = -1
+
+    def _reset(self) -> None:
+        self._bucket = None
+        self._detections = []
+        self._best_frame = None
+        self._best_count = -1
+
+    async def observe(self, frame, detections) -> None:
+        _record_frame(self._status, detections)
+        bucket = int(time.time() // self._interval)
+        if self._bucket is None:
+            self._bucket = bucket
+        elif bucket != self._bucket:
+            await self.flush()
+            self._bucket = bucket
+        if detections:
+            self._detections.extend(detections)
+            if len(detections) > self._best_count:
+                self._best_count = len(detections)
+                self._best_frame = frame.data
+
+    async def flush(self) -> None:
+        """Emit the pending window; a no-detection window is dropped."""
+        if self._bucket is None or not self._detections or self._events is None:
+            self._reset()
+            return
+        bucket = self._bucket
+        counts: dict[str, int] = {}
+        for det in self._detections:
+            counts[det.label] = counts.get(det.label, 0) + 1
+        summary = "detected: " + ", ".join(
+            f"{label} ×{count}" for label, count in sorted(counts.items())
+        )
+        event_id = f"cam:{self._camera_id}:w{bucket}"
+        extra_refs: list[str] = []
+        if self._media is not None and self._best_frame is not None:
+            ref = f"asset://cameras/{self._camera_id}/{bucket}.jpg"
+            try:
+                await self._media.put(ref, self._best_frame)
+                extra_refs.append(ref)
+            except Exception:  # noqa: BLE001 - evidence is best-effort
+                logger.warning("camera %s: keyframe store failed", self._camera_id)
+        request = AnalysisRequest(
+            request_id=event_id,
+            source_id=self._camera_id,
+            task=_EVENT_TASK,
+            prompt="",
+            media=[],
+        )
+        result = AnalysisResult(
+            request_id=event_id,
+            task=_EVENT_TASK,
+            text=summary,
+            data={"counts": counts},
+            detections=list(self._detections),
+            provenance=self._provenance,
+        )
+        event = event_from_result(
+            request, result, extra_asset_refs=extra_refs or None
+        )
+        await self._events.add(event)
+        self._status.events_emitted += 1
+        self._status.last_event_at = _utcnow()
+        self._reset()
+
+
 class CameraManager:
     """Runs and observes sessions for the registered cameras."""
 
@@ -80,11 +184,19 @@ class CameraManager:
         repo: CameraRepository,
         *,
         detect_factory: DetectFactory | None = None,
+        events: EventRepository | None = None,
+        media: MediaStorage | None = None,
+        event_interval: float = 60.0,
         reconnect_delay: float = 2.0,
         source_kwargs: dict | None = None,
     ) -> None:
         self._repo = repo
         self._detect_factory = detect_factory
+        self._events = events
+        self._media = media
+        # ``events`` repo + positive interval enable emission; ``0``
+        # (or a missing repo) turns the feature off entirely.
+        self._event_interval = event_interval if events is not None else 0.0
         self._reconnect_delay = reconnect_delay
         self._source_kwargs = source_kwargs or {}
         self._tasks: dict[str, asyncio.Task] = {}
@@ -218,16 +330,6 @@ class CameraManager:
             self._status[camera_id] = st
         return st
 
-    def _on_frame(self, st: CameraStatus):
-        def hook(frame, detections) -> None:
-            if st.state is CameraState.STARTING:
-                st.state = CameraState.RUNNING  # first frame = alive
-            st.last_frame_at = _utcnow()
-            st.frames_processed += 1
-            st.detections_total += len(detections)
-
-        return hook
-
     async def _run(self, camera_id: str, st: CameraStatus) -> None:
         try:
             while True:
@@ -250,13 +352,44 @@ class CameraManager:
                     transport=config.transport,
                     **self._source_kwargs,
                 )
-                detect = (
-                    self._detect_factory().detect
+                # Fresh pipeline (and tracker) per session — never shared.
+                pipeline = (
+                    self._detect_factory()
                     if self._detect_factory is not None
-                    else _no_detect
+                    else None
                 )
+                detect = pipeline.detect if pipeline is not None else _no_detect
+                provenance = Provenance(
+                    pipeline_version="vision-core/cameras/0.1.0",
+                    detector="onnx" if pipeline is not None else None,
+                    model_provider="onnxruntime" if pipeline is not None else None,
+                    model_name=getattr(pipeline, "model_name", None),
+                )
+                window = (
+                    _ObservationWindow(
+                        camera_id=camera_id,
+                        interval=self._event_interval,
+                        events=self._events,
+                        media=self._media,
+                        provenance=provenance,
+                        status=st,
+                    )
+                    if self._events is not None and self._event_interval > 0
+                    else None
+                )
+                if window is not None:
+                    on_frame: Callable[..., Any] = window.observe
+                else:
+
+                    def _health_frame(frame, detections, _st=st) -> None:
+                        _record_frame(_st, detections)
+
+                    on_frame = _health_frame
+
                 session = SourceSession(
-                    source_id=camera_id, detect=detect, on_frame=self._on_frame(st)
+                    source_id=camera_id,
+                    detect=detect,
+                    on_frame=on_frame,
                 )
                 error: str | None = None
                 try:
@@ -269,6 +402,19 @@ class CameraManager:
                     error = str(exc) or type(exc).__name__
                 finally:
                     await source.close()
+                    if window is not None:
+                        # Persist the pending (possibly partial) window —
+                        # stopping a camera must not drop its evidence.
+                        try:
+                            await window.flush()
+                        except asyncio.CancelledError:
+                            pass
+                        except Exception:  # noqa: BLE001 - health, not crash
+                            logger.warning(
+                                "camera %s: final window flush failed",
+                                camera_id,
+                                exc_info=True,
+                            )
                 if camera_id not in self._desired:
                     st.state = CameraState.STOPPED
                     return

@@ -31,6 +31,7 @@ Rules:
 | Domain | `event_type` | Key metrics | Emitted by |
 |---|---|---|---|
 | any | *the task name* (the request's `task`) | per task | `AnalysisWorker` on job completion — `event_id` = the request id (one event per request, retries don't duplicate), `summary` = model output text, `asset_refs` = the request's media |
+| any | `camera_observation` | `count.<label>` per window | `CameraManager` (V-04) — one event per time window per camera session; `event_id` = `cam:<camera_id>:w<epoch_bucket>` (deterministic, replay overwrites); best-frame JPEG keyframe in `asset_refs` |
 | `traffic` | `vehicle_count_interval` | per-class counts, per-direction counts, `calibrated` | `TrafficAnalyzer` |
 | `retail` | `footfall_count` | `entries`, `exits`, `net` | `FootfallCounter` |
 | `retail` | `queue_metrics` | `queue_length`, `avg_dwell_s` | `QueueEstimator` |
