@@ -6,6 +6,7 @@ storage and HTTP layers all speak these shapes.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from enum import Enum
 
@@ -33,6 +34,18 @@ class CameraConfig(BaseModel):
     fps: float = Field(default=1.0, gt=0, le=60)
     transport: str = "tcp"
 
+    @field_validator("camera_id")
+    @classmethod
+    def _safe_camera_id(cls, value: str) -> str:
+        # Ids become event-id and asset-path segments — no slashes, no
+        # traversal, no spaces.
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", value):
+            raise ValueError(
+                "camera_id must start with alphanumeric and contain only "
+                "letters, digits, '.', '_' or '-'"
+            )
+        return value
+
     @field_validator("url")
     @classmethod
     def _url_is_rtsp(cls, value: str) -> str:
@@ -58,4 +71,6 @@ class CameraStatus(BaseModel):
     frames_processed: int = 0
     detections_total: int = 0
     restarts: int = 0
+    events_emitted: int = 0
+    last_event_at: datetime | None = None
     started_at: datetime | None = None

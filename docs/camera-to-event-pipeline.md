@@ -30,20 +30,30 @@ Companion to [`architecture.md`](architecture.md) (package & job view) and
 | 3 | Create event | `timeline.py:780 create_event` → row in the **integration's own aiosqlite DB** (`timeline.py:230` ff.) → `calendar.py` calendar view | Category/label auto-resolved via LLM when not supplied |
 | 4 | Decide "when" | HA automations (user-defined) | There is no in-repo rules engine — the automation decides when a result becomes an event |
 
-### Path C — RTSP sampling (bounded, stdout only — **not persisted**)
+### Path C — RTSP sampling (bounded, stdout only for the CLI role; registered cameras persist)
 
 | # | Stage | Module | Notes |
 |---|---|---|---|
 | 1 | Start | CLI role `python -m vision_api rtsp` → `run_rtsp` (`runtime.py:274`) | Requires `VISION_DETECTION_MODEL` |
 | 2 | Sample | `RTSPSource` (`vision_core/sources/rtsp.py`) spawns FFmpeg, yields `SampledFrame`s (`frames()`, :111) | Transport/reconnect options live here |
 | 3 | Track session | `SourceSession` (`sources/session.py:42`) runs frames **strictly sequentially** through one bound pipeline | Tracker state is meaningful within the session; `max_frames` default **60** |
-| 4 | Output | `_emit` (`runtime.py:297`) prints one JSON line per frame to **stdout**, then exits | **No `Event` is written, nothing is stored, no reconnect loop** |
+| 4 | Output | `_emit` (`runtime.py:297`) prints one JSON line per frame to **stdout**, then exits | CLI role only: **no `Event` is written, nothing is stored, no reconnect loop** — registered cameras instead go through `CameraManager`, which persists events (V-04) |
 
 `RTSPSource` has exactly one non-test consumer in this role — plus,
 since **V-03**, the `CameraManager` (`vision_core/cameras.py`), which
 runs *continuous* sessions for registered cameras (`/api/v1/cameras`
 registry, explicit start/stop, health = last frame / errors / counters,
 outer reconnect loop). The CLI role stays one-shot by design.
+
+Since **V-04**, `CameraManager` sessions also close the event mile:
+detections from the `SourceSession` frame hook aggregate into
+`_ObservationWindow` buckets (interval = `VISION_CAMERA_EVENT_INTERVAL`,
+default 60 s) and each non-empty bucket flushes as one
+`camera_observation` `Event` through `event_from_result` —
+deterministic id `cam:<camera_id>:w<bucket>` (idempotent replay),
+best-frame JPEG in `asset_refs`, `count.<label>` metrics — persisted
+in the shared `EventRepository`, so `GET /api/v1/events?source_id=…`
+returns them across API restarts.
 
 ### Path D — Edge agent (offline, syncs into Path A)
 
@@ -96,7 +106,7 @@ processing, LLM-free deterministic detection path.
 
 | ID | Gap | Evidence | Blueprint |
 |---|---|---|---|
-| **M1** | ~~No continuous session~~ **partial (V-03)**: `CameraManager` now runs registered cameras continuously (outer restart loop around `RTSPSource`'s own reconnect budget) with health reporting — but sessions still emit **no events**; that last mile is V-04 | fixed: `vision_core/cameras.py`; remains: event emission from the session hook | P1 / **V-04** |
+| **M1** | ~~No continuous session~~ **✅ fixed (V-03 + V-04)**: `CameraManager` runs registered cameras continuously (outer restart loop around `RTSPSource`'s own reconnect budget) with health reporting, **and** since V-04 each session aggregates detections into persisted `camera_observation` events (windowed, keyframed, restart-surviving) | fixed: `vision_core/cameras.py` (session hook → `event_from_result` → `EventRepository`) | P1 / **V-03** ✓ **V-04** ✓ |
 | **M2** | ~~No camera registry or lifecycle~~ **✅ fixed (V-03)**: `CameraConfig` contract + `CameraRepository` (SQLite) + `CameraManager` (start/stop/restart-on-update/health) + `/api/v1/cameras` CRUD & lifecycle routes | `vision_contracts/cameras.py`, `vision_core/cameras.py`, `vision_api/cameras.py`; tests: `test_camera_lifecycle.py` (14 cases) | **V-03** ✓ |
 | **M3** | No rules engine: `event_type = request.task`. Zone/line **primitives exist** (`Region` `vision_contracts/geometry.py:10`, `CountingLine` `vision_core/lines.py:16`, `ZoneMonitor` `vision_industrial/zones.py:51`, traffic directional counting) but are hard-wired inside domain modules — nothing lets a user configure a per-camera rule that emits an event | `worker.py:63`; event catalog in `event-schema.md` | Phase 2 |
 | **M4** | ~~Tracker state leaked across image jobs~~ **✅ fixed (V-02)**: the worker's shared base pipeline is now built **without** a `ByteTracker`, so independent image jobs can never inherit track state; video jobs keep a fresh tracked pipeline per job via `detector_factory` | fixed in `build_worker_from_env` (`vision_api/runtime.py`); guarded by `test_image_base_pipeline_is_trackerless_and_factory_is_fresh` and `test_image_jobs_run_stateless_without_tracker_state` | **V-02** ✓ |
@@ -120,10 +130,13 @@ processing, LLM-free deterministic detection path.
   change, outer reconnect loop, health counters), `/api/v1/cameras`
   routes with audit; 14 lifecycle/failure/HTTP tests in
   `test_camera_lifecycle.py`. Closes M2; M1's continuous-session half.
-1. **V-04 — persistent camera events**: emit `Event` from the `SourceSession`
-   frame hook through `event_from_result` (deterministic id from
-   `source_id` + time window), keyframe as `asset_refs`; closes the last
-   mile of Path C.
+- **V-04 — persistent camera events: ✅ done** — `_ObservationWindow`
+  buckets frames from the `SourceSession` hook; each non-empty window
+  flushes via `event_from_result` as a `camera_observation` event
+  (deterministic id `cam:<id>:w<bucket>`, keyframe in `asset_refs`,
+  partial windows flushed on stop); 6 tests in
+  `test_camera_events.py` including restart-survival over HTTP. Closes
+  M1 and the last mile of Path C.
 
 ## 5. What not to change
 

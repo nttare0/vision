@@ -232,7 +232,16 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
         def detect_factory(detector=detector):
             return DetectionPipeline(detector.detector, tracker=ByteTracker())
 
-    cameras = CameraManager(cameras_repo, detect_factory=detect_factory)
+    # Event emission (V-04): detections are aggregated per wall-clock
+    # window into canonical events; VISION_CAMERA_EVENT_INTERVAL=0 off.
+    event_interval = float(resolved.get("VISION_CAMERA_EVENT_INTERVAL") or 60)
+    cameras = CameraManager(
+        cameras_repo,
+        detect_factory=detect_factory,
+        events=events,
+        media=media,
+        event_interval=event_interval,
+    )
 
     return create_app(
         worker=build_worker_from_env(resolved),

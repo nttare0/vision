@@ -35,6 +35,8 @@ class CameraView(BaseModel):
     frames_processed: int = 0
     detections_total: int = 0
     restarts: int = 0
+    events_emitted: int = 0
+    last_event_at: datetime | None = None
     started_at: datetime | None = None
 
 
@@ -53,6 +55,8 @@ def _view(config: CameraConfig, cam_status: CameraStatus) -> CameraView:
         frames_processed=cam_status.frames_processed,
         detections_total=cam_status.detections_total,
         restarts=cam_status.restarts,
+        events_emitted=cam_status.events_emitted,
+        last_event_at=cam_status.last_event_at,
         started_at=cam_status.started_at,
     )
 
