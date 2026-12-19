@@ -1,9 +1,11 @@
 # Local-only deployment (blueprint §9.3): API + worker + SQLite on one host.
 #   cp deploy/env.example .env  (set VISION_API_TOKEN, keys)
 #   docker compose -f deploy/docker-compose.local.yml up --build
-# The worker image includes the optional detection profile
-# (vision-detect + onnxruntime); detection activates only when
+# Both images include the detection profile (vision-detect +
+# onnxruntime, V-11); detection activates only when
 # VISION_DETECTION_MODEL is set (mount weights via VISION_MODELS_DIR).
+# The API service owns registered camera sessions; the worker only
+# executes analysis jobs — each camera session has a single owner.
 services:
   api:
     build:
@@ -19,10 +21,18 @@ services:
       VISION_MODEL: ${VISION_MODEL:-}
       VISION_BASE_URL: ${VISION_BASE_URL:-}
       VISION_RATE_LIMIT: ${VISION_RATE_LIMIT:-120}
+      # Local ONNX detection for registered cameras (V-11): empty
+      # model = explicit health-only mode (see env.example).
+      VISION_DETECTION_MODEL: ${VISION_DETECTION_MODEL:-}
+      VISION_DETECTION_LAYOUT: ${VISION_DETECTION_LAYOUT:-}
+      VISION_DETECTION_LABELS: ${VISION_DETECTION_LABELS:-}
+      VISION_DETECTION_INPUT_SIZE: ${VISION_DETECTION_INPUT_SIZE:-}
+      VISION_DETECTION_CONF: ${VISION_DETECTION_CONF:-}
     ports:
       - "${VISION_PORT:-8000}:8000"
     volumes:
       - vision-data:/data
+      - ${VISION_MODELS_DIR:-./models}:/models:ro
     healthcheck:
       test:
         - CMD

@@ -421,6 +421,9 @@ def create_app(
         description="Versioned HTTP API for analysis jobs and events.",
         lifespan=lifespan,
     )
+    # Exposed for introspection/tests: which object owns camera sessions
+    # in this process (V-11 — the API process is the single owner).
+    app.state.cameras = cameras
 
     if cameras is not None:
         from .cameras import register_camera_routes  # local: worker-only setups stay light

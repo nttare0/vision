@@ -155,11 +155,11 @@ class TestDeployArtifacts:
             compose = yaml.safe_load(fh)
         services = compose["services"]
         assert {"api", "worker"} <= set(services)
-        # both roles share the data volume; the worker additionally mounts
-        # the read-only model directory for the detection profile
-        assert services["api"]["volumes"] == ["vision-data:/data"]
-        assert services["worker"]["volumes"][0] == "vision-data:/data"
-        assert any("/models" in v for v in services["worker"]["volumes"])
+        # both roles share the data volume and mount the read-only model
+        # directory for the detection profile (V-11: API cameras infer too)
+        for role in ("api", "worker"):
+            assert services[role]["volumes"][0] == "vision-data:/data"
+            assert any("/models" in v for v in services[role]["volumes"])
         assert services["api"]["ports"]
         assert "healthcheck" in services["api"]
         assert compose["volumes"]
@@ -196,7 +196,9 @@ class TestDeployArtifacts:
         assert "FROM runtime AS detect" in dockerfile
         assert "--target detect" in dockerfile  # usage is documented
         assert "./packages/vision-detect" in dockerfile
-        # the default (last) stage stays the lean api image
+        # the default (last) stage is the api image, built ON the
+        # detection profile so the API process can run camera inference
+        assert "FROM detect AS api" in dockerfile
         assert dockerfile.rstrip().splitlines()[-1].startswith("CMD")
 
     def test_compose_worker_uses_detection_profile(self):
@@ -217,6 +219,28 @@ class TestDeployArtifacts:
         ):
             assert var in worker["environment"]
         assert any("/models" in v for v in worker["volumes"])
+
+    def test_compose_api_uses_detection_profile(self):
+        """V-11: the API service gets the detection env + model mount.
+
+        CameraManager lives in the API process; without this wiring the
+        documented stack runs cameras in health-only mode.
+        """
+        import yaml
+
+        with open(REPO_ROOT / "deploy" / "docker-compose.local.yml") as fh:
+            compose = yaml.safe_load(fh)
+        api = compose["services"]["api"]
+        assert api["build"]["target"] == "api"
+        for var in (
+            "VISION_DETECTION_MODEL",
+            "VISION_DETECTION_LAYOUT",
+            "VISION_DETECTION_LABELS",
+            "VISION_DETECTION_INPUT_SIZE",
+            "VISION_DETECTION_CONF",
+        ):
+            assert var in api["environment"]
+        assert any("/models" in v for v in api["volumes"])
 
     def test_env_example_documents_detection(self):
         env = (REPO_ROOT / "deploy" / "env.example").read_text()
@@ -271,6 +295,33 @@ class TestDetectorStartupCheck:
     def test_detector_disabled_without_env(self, tmp_path):
         worker = build_worker_from_env(_env(tmp_path))
         assert worker.detector_status() == {"enabled": False}
+
+    def test_app_process_wires_camera_detector(self, tmp_path):
+        """V-11: the API process hands its detector to CameraManager.
+
+        With a model configured the manager must get a working factory
+        (registered cameras infer); without one it must stay in explicit
+        health-only mode (factory None).
+        """
+        pytest.importorskip("onnxruntime")
+        app = build_app_from_env(
+            _env(
+                tmp_path,
+                VISION_DETECTION_MODEL=str(self._MODEL),
+                VISION_DETECTION_LAYOUT="yolo",
+                VISION_DETECTION_LABELS="person,car,dog",
+            )
+        )
+        manager = app.state.cameras
+        assert manager is not None
+        assert manager._detect_factory is not None
+        # factory yields a tracked pipeline per camera session
+        pipeline = manager._detect_factory()
+        assert pipeline.tracker is not None
+
+        lean = build_app_from_env(_env(tmp_path / "lean"))
+        assert lean.state.cameras is not None
+        assert lean.state.cameras._detect_factory is None  # health-only
 
     async def test_health_reports_detector_component(self, tmp_path):
         import httpx
