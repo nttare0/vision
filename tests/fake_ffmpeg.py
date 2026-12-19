@@ -64,6 +64,12 @@ for _ in range(n):
     delay = float(os.environ.get("FAKE_FFMPEG_FRAME_DELAY", "0"))
     if delay:
         time.sleep(delay)
+if os.environ.get("FAKE_FFMPEG_LINGER"):
+    # Stay alive after the last frame until SIGTERM: an EOF here would
+    # trigger the reconnect path (an extra session/segment) and makes
+    # stop() wait for stream wind-down.
+    while True:
+        time.sleep(0.25)
 sys.exit(0)
 """
 

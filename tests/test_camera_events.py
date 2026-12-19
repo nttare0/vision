@@ -153,8 +153,11 @@ class TestCameraEvents:
         assert st.last_event_at is not None
 
     async def test_stop_flushes_partial_window(self, tmp_path, monkeypatch):
+        # linger after the last frame: an ending stream would reconnect
+        # and flush a second window row
         monkeypatch.setenv("FAKE_FFMPEG_FRAMES", "4")
         monkeypatch.setenv("FAKE_FFMPEG_FRAME_DELAY", "0.01")
+        monkeypatch.setenv("FAKE_FFMPEG_LINGER", "1")
         manager, events, _, _ = _manager(
             tmp_path,
             monkeypatch,
@@ -303,8 +306,12 @@ class TestSegmentDurability:
         The bucket clock is frozen so both sessions share it — without
         segment scoping the second flush would upsert over the first.
         """
+        # the stream must not END mid-test: EOF would reconnect (an
+        # unintended third session/segment — V-13 surfaces it as an
+        # extra row) and stall stop() in stream wind-down
         monkeypatch.setenv("FAKE_FFMPEG_FRAMES", "6")
         monkeypatch.setenv("FAKE_FFMPEG_FRAME_DELAY", "0.01")
+        monkeypatch.setenv("FAKE_FFMPEG_LINGER", "1")
         manager, events, media, _ = _manager(
             tmp_path,
             monkeypatch,
