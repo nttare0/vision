@@ -67,3 +67,28 @@ def mock_config_entry():
         "memory_images_encoded": [],
     }
     return entry
+
+
+@pytest.fixture(autouse=True)
+def _clear_fastapi_callable_caches():
+    """Drop FastAPI's per-callable lru_caches after every test.
+
+    FastAPI memoizes gen/coroutine classification keyed by
+    ``_CallIdentity(call)`` with maxsize 4096. Every ``create_app()``
+    in the suite creates fresh closure endpoints, so the cache roots
+    each app's route graph (worker -> sqlite stores -> open
+    connections) for the whole session — the suite tripped the
+    1024-fd limit (Errno 24) mid-run. Clearing is semantically
+    transparent (pure memoization).
+    """
+    yield
+    try:
+        from fastapi.dependencies import models as _fm
+    except Exception:  # pragma: no cover - fastapi always present in CI
+        return
+    for name in (
+        "_is_gen_callable_cached",
+        "_is_async_gen_callable_cached",
+        "_is_coroutine_callable_cached",
+    ):
+        getattr(_fm, name).cache_clear()

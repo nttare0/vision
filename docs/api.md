@@ -163,6 +163,11 @@ Registry + lifecycle for RTSP sources (blueprint V-03):
 - **Update semantics**: `PUT` replaces the whole row; a *running*
   camera is restarted onto the new configuration, a disabled one is
   stopped.
+- **Credential redaction (V-12)**: responses never include RTSP
+  credentials — `url` is returned with `user:password@` stripped and
+  query strings dropped (signed tokens); `last_error`, audit records
+  and log lines pass through the same redaction. Reader tokens can
+  GET camera data but receive `403` on every mutation.
 - **Model optional**: with `VISION_DETECTION_MODEL` set, each session
   gets its own detection pipeline (fresh tracker per camera); without
   it the manager runs health-only (frames counted, nothing inferred).

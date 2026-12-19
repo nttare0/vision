@@ -20,6 +20,11 @@ Defaults that hold for every deployment (blueprint §10).
   `invalid token`) — raw `Authorization` headers and bearer tokens are
   never written to logs (regression-tested).
 - Submissions are audited too (`job.submit` with job id).
+- **Camera connection secrets stay internal (V-12)**: RTSP URLs are
+  stored with credentials for connecting, but every API response
+  (`url`), `last_error`, fleet-health attention entries, audit records
+  and log lines redact `user:password@` and drop query strings (signed
+  tokens). Reader-role tokens get `403` on all camera mutations.
 
 **Explicitly deferred** (documented posture, not implemented): tenant
 isolation, OIDC / external identity providers, per-token quotas, and

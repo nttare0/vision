@@ -25,6 +25,7 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
+from urllib.parse import urlsplit, urlunsplit
 
 from vision_contracts import (
     AnalysisRequest,
@@ -71,6 +72,35 @@ def _no_detect(data: bytes, *, frame_id: str) -> list:
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def redact_url(url: str) -> str:
+    """Strip connection secrets from a camera URL (V-12).
+
+    Removes userinfo (``user:password@``) and any query/fragment —
+    query strings on camera URLs are commonly signed tokens. Input
+    that cannot be parsed is replaced outright so nothing unknown
+    can leak; a URL with no secrets is returned unchanged.
+    """
+    try:
+        parts = urlsplit(url)
+        netloc = parts.netloc
+        if "@" in netloc:
+            netloc = netloc.rsplit("@", 1)[1]
+        if netloc != parts.netloc or parts.query or parts.fragment:
+            return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+        return url
+    except Exception:  # noqa: BLE001 - never surface unparseable input
+        return "<redacted>"
+
+
+def redact_message(message: str, url: str) -> str:
+    """Replace every occurrence of ``url`` in ``message`` with its
+    redacted form (V-12) — subprocess/OSError text can echo the
+    source URL verbatim."""
+    if not url or url not in message:
+        return message
+    return message.replace(url, redact_url(url))
 
 
 def _record_frame(st: CameraStatus, detections) -> None:
@@ -461,7 +491,10 @@ class CameraManager:
                     st.state = CameraState.STOPPED
                     raise
                 except Exception as exc:  # noqa: BLE001 - becomes health state
-                    error = str(exc) or type(exc).__name__
+                    # never let a URL-echoing error reach health/logs (V-12)
+                    error = redact_message(
+                        str(exc) or type(exc).__name__, config.url
+                    )
                 finally:
                     await source.close()
                     if window is not None:
