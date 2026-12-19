@@ -48,6 +48,11 @@ DetectFactory = Callable[[], SupportsDetection]
 
 _EVENT_TASK = "camera_observation"
 
+# V-13: bounded sample of detections per window event. Per-label
+# counts and metrics always include EVERY detection; only the
+# detections list riding on the event is capped.
+MAX_WINDOW_DETECTIONS = 200
+
 
 class CameraNotFound(Exception):
     """No camera is registered under the given id."""
@@ -115,9 +120,15 @@ def _record_frame(st: CameraStatus, detections) -> None:
 class _ObservationWindow:
     """Accumulates one wall-clock bucket of detections into one event.
 
-    The event id is deterministic (``cam:{camera_id}:w{bucket}``), so a
-    restart mid-window re-emits into the same row instead of duplicating
-    — ``EventRepository.add`` is an upsert. Empty windows emit nothing.
+    The event id is scoped to ``(bucket, session segment)`` —
+    ``cam:{camera_id}:w{bucket}:s{segment}`` (V-13): a camera stopped
+    and restarted inside the same bucket flushes two independent rows
+    instead of the second overwriting the first, while a retry of the
+    same segment upserts the same row (idempotent). The ``detections``
+    list is a bounded sample (``MAX_WINDOW_DETECTIONS``); per-label
+    counts, the summary and ``count.*`` metrics always reflect every
+    detection, and a numeric ``truncated`` metric flags sampling.
+    Empty windows emit nothing.
     """
 
     def __init__(
@@ -129,6 +140,7 @@ class _ObservationWindow:
         media: MediaStorage | None,
         provenance: Provenance,
         status: CameraStatus,
+        segment: str,
     ) -> None:
         self._camera_id = camera_id
         self._interval = interval
@@ -136,14 +148,19 @@ class _ObservationWindow:
         self._media = media
         self._provenance = provenance
         self._status = status
+        self._segment = segment
         self._bucket: int | None = None
         self._detections: list = []
+        self._counts: dict[str, int] = {}
+        self._total = 0
         self._best_frame: bytes | None = None
         self._best_count = -1
 
     def _reset(self) -> None:
         self._bucket = None
         self._detections = []
+        self._counts = {}
+        self._total = 0
         self._best_frame = None
         self._best_count = -1
 
@@ -156,7 +173,13 @@ class _ObservationWindow:
             await self.flush()
             self._bucket = bucket
         if detections:
-            self._detections.extend(detections)
+            # totals first (never capped), then the bounded sample
+            self._total += len(detections)
+            for det in detections:
+                self._counts[det.label] = self._counts.get(det.label, 0) + 1
+            room = MAX_WINDOW_DETECTIONS - len(self._detections)
+            if room > 0:
+                self._detections.extend(detections[:room])
             if len(detections) > self._best_count:
                 self._best_count = len(detections)
                 self._best_frame = frame.data
@@ -167,16 +190,16 @@ class _ObservationWindow:
             self._reset()
             return
         bucket = self._bucket
-        counts: dict[str, int] = {}
-        for det in self._detections:
-            counts[det.label] = counts.get(det.label, 0) + 1
+        counts = dict(self._counts)  # true totals — never the sample
         summary = "detected: " + ", ".join(
             f"{label} ×{count}" for label, count in sorted(counts.items())
         )
-        event_id = f"cam:{self._camera_id}:w{bucket}"
+        event_id = f"cam:{self._camera_id}:w{bucket}:s{self._segment}"
         extra_refs: list[str] = []
         if self._media is not None and self._best_frame is not None:
-            ref = f"asset://cameras/{self._camera_id}/{bucket}.jpg"
+            # segment-scoped: a second session in the same bucket must
+            # not overwrite the first session's evidence (V-13)
+            ref = f"asset://cameras/{self._camera_id}/{bucket}-{self._segment}.jpg"
             try:
                 await self._media.put(ref, self._best_frame)
                 extra_refs.append(ref)
@@ -193,7 +216,12 @@ class _ObservationWindow:
             request_id=event_id,
             task=_EVENT_TASK,
             text=summary,
-            data={"counts": counts},
+            data={
+                "counts": counts,
+                "metrics": {
+                    "truncated": int(self._total > len(self._detections))
+                },
+            },
             detections=list(self._detections),
             provenance=self._provenance,
         )
@@ -458,6 +486,14 @@ class CameraManager:
                         media=self._media,
                         provenance=provenance,
                         status=st,
+                        # session identity: microsecond epoch of the
+                        # session start (V-13 segment scoping)
+                        segment=str(
+                            int(
+                                (st.started_at or _utcnow()).timestamp()
+                                * 1_000_000
+                            )
+                        ),
                     )
                     if self._events is not None and self._event_interval > 0
                     else None
