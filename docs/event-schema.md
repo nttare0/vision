@@ -48,8 +48,8 @@ Rules:
 | `retail` | `shelf_audit` | `score`, `changed` | `ShelfAuditor` (VLM description of what changed) |
 | `industrial` | `ppe_compliance` | `persons`, `compliant`, `violations` | `PPChecker` |
 | `industrial` | `zone_entry` | `entries`, `inside`, `entries_total` | `ZoneMonitor`, or a user `RuleEngine` rule (V-06) |
-| `industrial` | `zone_exit` | `exits`, `inside` | `RuleEngine` (V-06) — the zone becoming empty |
-| `any` | `line_cross` | `crossings`, plus one key per direction name | `RuleEngine` (V-06) — direction from line geometry, never an LLM |
+| `industrial` | `zone_exit` | `exits`, `inside` | `RuleEngine` (V-06/V-14) — per tracked object leaving the zone (untracked fallback: the zone becoming empty); id carries `:t<track>` when tracked |
+| `any` | `line_cross` | `crossings`, plus one key per direction name | `RuleEngine` (V-06/V-14) — direction from line geometry, never an LLM; evaluated per tracked object (id carries `:t<track>`), aggregate fallback without track ids |
 | `industrial` | `equipment_state` | `areas_checked`, `changed_areas`, `max_score` | `EquipmentStateMonitor` |
 | `industrial` | `equipment_audit` | `max_score`, `changed_areas` | `EquipmentAuditor` (VLM description of what changed) |
 | `industrial` | `inspection_completed` | `items`, `passed`, `failed`, `score` | `ChecklistRun` |
