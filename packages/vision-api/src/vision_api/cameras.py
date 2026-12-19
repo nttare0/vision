@@ -14,7 +14,12 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 
 from vision_contracts import AuditLog, CameraConfig, CameraState, CameraStatus
-from vision_core.cameras import CameraDisabled, CameraManager, CameraNotFound
+from vision_core.cameras import (
+    CameraDisabled,
+    CameraManager,
+    CameraNotFound,
+    redact_url,
+)
 
 from .auth import TokenIdentity
 
@@ -44,7 +49,7 @@ def _view(config: CameraConfig, cam_status: CameraStatus) -> CameraView:
     return CameraView(
         camera_id=config.camera_id,
         name=config.name,
-        url=config.url,
+        url=redact_url(config.url),  # credentials never leave the API (V-12)
         location=config.location,
         enabled=config.enabled,
         fps=config.fps,
