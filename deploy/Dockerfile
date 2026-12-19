@@ -1,8 +1,9 @@
-# Platform image: one image, two roles (api / worker), plus an optional
-# detection target that adds the local ONNX path.
+# Platform image: one image, two roles (api / worker), both with the
+# local ONNX detection runtime (V-11): the API process owns registered
+# camera sessions and must be able to run inference on them.
 # Build from the repository root:
-#   Lean API/worker (default):  docker build -f deploy/Dockerfile .
-#   With ONNX detection:        docker build -f deploy/Dockerfile --target detect .
+#   API/worker + detection (default):  docker build -f deploy/Dockerfile .
+#   Detection profile (worker pin):    docker build -f deploy/Dockerfile --target detect .
 FROM python:3.13-slim AS runtime
 
 WORKDIR /app
@@ -35,10 +36,13 @@ VOLUME ["/data"]
 FROM runtime AS detect
 RUN pip install --no-cache-dir ./packages/vision-detect
 
-# Default target: the lean API/worker image (no inference runtime).
-# The compose file pins this target for the api service and the detect
-# target for the worker.
-FROM runtime AS api
+# Default target: API/worker image WITH the detection runtime. The API
+# process builds CameraManager from this image (see
+# build_app_from_env); without VISION_DETECTION_MODEL it stays in
+# explicit health-only mode. The compose file pins this target for the
+# api service and the detect target for the worker — one process owns
+# each camera session (the API), the worker only runs analysis jobs.
+FROM detect AS api
 EXPOSE 8000
 
 # Default role is the API; the compose file overrides it for the worker.

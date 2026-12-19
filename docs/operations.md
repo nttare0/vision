@@ -13,6 +13,12 @@ cp deploy/env.example .env          # set VISION_API_TOKEN at minimum
 docker compose -f deploy/docker-compose.local.yml up --build
 ```
 
+Service ownership (V-11): the **api** service owns registered camera
+sessions (CameraManager + ONNX inference when `VISION_DETECTION_MODEL`
+is set); the **worker** service only executes analysis jobs. Each
+camera session has exactly one owner process — never run both roles
+against the same data directory with cameras enabled.
+
 - **api** — FastAPI on `http://localhost:8000` (OpenAPI at `/docs`)
 - **worker** — analysis worker sharing the same data volume
 
@@ -45,7 +51,7 @@ python -m vision_api rtsp --url rtsp://cam/stream --max-frames 60  # RTSP sampli
 | `VISION_RATE_WINDOW` | `60` | Window seconds |
 | `VISION_WORKER_POLL` | `0.5` | Idle worker poll interval (seconds) |
 | `VISION_RETENTION_DAYS` | `0` (off) | Days to keep events, terminal jobs, audit rows and unreferenced media; the worker sweeps daily when set |
-| `VISION_DETECTION_MODEL` | — | Local `.onnx` model path; unset = VLM path for `detect` tasks (requires `vision-detect`) |
+| `VISION_DETECTION_MODEL` | — | Local `.onnx` model path; unset = explicit health-only camera mode. Both Compose images include `vision-detect` (V-11); the API process runs inference for registered cameras |
 | `VISION_DETECTION_LAYOUT` | `yolo` | Output head: `yolo` \| `detr` (RF-DETR) |
 | `VISION_DETECTION_LABELS` | COCO-80 | Comma-separated class names in model order |
 | `VISION_DETECTION_INPUT_SIZE` | from model | Override when the model's input shape is dynamic |
