@@ -50,8 +50,10 @@ detections from the `SourceSession` frame hook aggregate into
 `_ObservationWindow` buckets (interval = `VISION_CAMERA_EVENT_INTERVAL`,
 default 60 s) and each non-empty bucket flushes as one
 `camera_observation` `Event` through `event_from_result` —
-deterministic id `cam:<camera_id>:w<bucket>` (idempotent replay),
-best-frame JPEG in `asset_refs`, `count.<label>` metrics — persisted
+segment-scoped id `cam:<camera_id>:w<bucket>:s<segment>` (V-13: a
+mid-window restart keeps both rows; retried segments upsert), best-frame
+JPEG in `asset_refs`, `count.<label>` metrics (true totals; detection
+lists capped at 200 with a `truncated` flag) — persisted
 in the shared `EventRepository`, so `GET /api/v1/events?source_id=…`
 returns them across API restarts.
 
@@ -133,10 +135,17 @@ processing, LLM-free deterministic detection path.
 - **V-04 — persistent camera events: ✅ done** — `_ObservationWindow`
   buckets frames from the `SourceSession` hook; each non-empty window
   flushes via `event_from_result` as a `camera_observation` event
-  (deterministic id `cam:<id>:w<bucket>`, keyframe in `asset_refs`,
-  partial windows flushed on stop); 6 tests in
+  (segment-scoped id `cam:<id>:w<bucket>:s<segment>`, keyframe in
+  `asset_refs`, partial windows flushed on stop); 6 tests in
   `test_camera_events.py` including restart-survival over HTTP. Closes
   M1 and the last mile of Path C.
+- **V-13 — durable window aggregation: ✅ done** — observation event
+  ids (and keyframe refs) are scoped by session segment, so
+  stop/restart inside one bucket retains BOTH segments instead of the
+  second overwriting the first; retries of a segment upsert the same
+  row. Detection lists are capped (`MAX_WINDOW_DETECTIONS` = 200)
+  while counts/summary/metrics keep true totals and a `truncated`
+  metric flags sampling. Closes audit findings 03 + 06.
 
 - **V-06 — configurable zone/line rules: ✅ done** — `RuleConfig`
   contract (region/line pairing, safe ids, cooldown), SQLite

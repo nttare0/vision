@@ -57,8 +57,10 @@ def event_from_result(
     Detections (the ONNX path's output) ride along on the event;
     ``extra_asset_refs`` adds derived artifacts (e.g. the annotated frame).
     The detector's per-label ``data["counts"]`` become numeric
-    ``count.<label>`` metrics; any other provider ``data`` stays out of
-    metrics, which are numbers only.
+    ``count.<label>`` metrics, and an explicit numeric
+    ``data["metrics"]`` passthrough carries producer flags (V-13
+    ``truncated``); any other provider ``data`` stays out of metrics,
+    which are numbers only.
     """
     return Event(
         event_id=request.request_id,
@@ -76,16 +78,26 @@ def event_from_result(
 def count_metrics(data: dict | None) -> dict[str, float | int]:
     """Extract the detector's per-label counts as numeric metrics.
 
-    Only ``data["counts"]`` is read, and only str→number entries are
-    copied (``count.<label>`` keys). Arbitrary provider payloads —
-    text, nested objects, booleans — never enter ``Event.metrics``.
+    Only ``data["counts"]`` is read (copied as ``count.<label>``), plus
+    an explicit numeric ``data["metrics"]`` passthrough for producers
+    that need first-class flags (V-13's window ``truncated``). Both
+    keep the same guards — str keys, int/float values, no bools.
+    Arbitrary provider payloads — text, nested objects — never
+    enter ``Event.metrics``.
     """
     if not isinstance(data, dict):
         return {}
+    metrics: dict[str, float | int] = {}
+    for key, value in (data.get("metrics") or {}).items() if isinstance(data.get("metrics"), dict) else []:
+        if (
+            isinstance(key, str)
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+        ):
+            metrics[key] = value
     counts = data.get("counts")
     if not isinstance(counts, dict):
-        return {}
-    metrics: dict[str, float | int] = {}
+        return metrics
     for label, value in counts.items():
         if (
             isinstance(label, str)
