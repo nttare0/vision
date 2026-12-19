@@ -126,10 +126,13 @@ class RTSPSource:
                 while not self._closed:
                     timeout = self._idle_timeout if got_frame else self._startup_timeout
                     try:
-                        chunk = await asyncio.wait_for(
-                            proc.stdout.read(65536), timeout=timeout
-                        )
-                    except asyncio.TimeoutError:
+                        # asyncio.timeout (not wait_for): cancelling the
+                        # session must interrupt this read immediately —
+                        # wait_for's inner read task can race the cancel
+                        # and stall stop() for the full timeout budget.
+                        async with asyncio.timeout(timeout):
+                            chunk = await proc.stdout.read(65536)
+                    except TimeoutError:
                         break  # stalled stream → treated as a failure below
                     if not chunk:
                         break  # EOF / process exit

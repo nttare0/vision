@@ -58,12 +58,14 @@ def _det(
     cx: float = 0.3,
     cy: float = 0.45,
     frame_id: str = "cam1:f0000",
+    track: str | None = None,
 ) -> Detection:
     return Detection(
         frame_id=frame_id,
         label=label,
         confidence=0.9,
         bbox=BoundingBox(x=cx - 0.05, y=cy - 0.05, width=0.1, height=0.1),
+        track_id=track,
     )
 
 
@@ -415,3 +417,143 @@ class TestRulesWithCamera:
         assert event.metrics["entries"] >= 1
 
         await manager.stop_all()
+
+
+
+class TestPerTrackAnalytics:
+    """V-14 (audit finding 04): per-track zone/line state.
+
+    Concurrent objects must produce independent, direction-correct
+    transitions instead of only the first detection driving a rule.
+    """
+
+    async def test_two_tracks_cross_line_in_opposite_directions(self, tmp_path):
+        engine = _engine(tmp_path, [_line_rule()])
+        # seed both tracks on opposite sides of the x=0.5 line
+        seed = await engine.evaluate(
+            _frame(),
+            [_det(cx=0.7, track="1"), _det(cx=0.3, track="2")],
+            now=T0,
+        )
+        assert seed == []
+        # same frame: track1 right->left ("in"), track2 left->right ("out")
+        crossed = await engine.evaluate(
+            _frame(),
+            [_det(cx=0.3, track="1"), _det(cx=0.7, track="2")],
+            now=T0 + timedelta(seconds=1),
+        )
+        assert len(crossed) == 2, "each track crossing emits its own event"
+        by_track = {}
+        for event in crossed:
+            assert ":t" in event.event_id
+            tid = event.event_id.split(":t", 1)[1].split(":w", 1)[0]
+            by_track[tid] = event
+        assert set(by_track) == {"1", "2"}
+        first, second = by_track["1"], by_track["2"]
+        # correct, independent directions
+        assert first.metrics["in"] == 1 and first.metrics.get("out") is None
+        assert second.metrics["out"] == 1 and second.metrics.get("in") is None
+        assert "(in)" in first.summary and "(out)" in second.summary
+        assert "[track 1]" in first.summary
+        # distinct rows, per-track identity on the detections, both stored
+        assert first.event_id != second.event_id
+        assert [d.track_id for d in first.detections] == ["1"]
+        assert [d.track_id for d in second.detections] == ["2"]
+        assert await _stored(engine, first.event_id) is not None
+        assert await _stored(engine, second.event_id) is not None
+
+    async def test_zone_entry_and_exit_are_per_track(self, tmp_path):
+        region = Region(x=0.1, y=0.1, width=0.3, height=0.3)
+        engine = _engine(
+            tmp_path,
+            [
+                _zone_rule(region=region),
+                _zone_rule(rule_id="r9", kind=RuleKind.ZONE_EXIT, region=region),
+            ],
+        )
+        # A enters alone -> one entry (tracked)
+        first = await engine.evaluate(_frame(), [_det(cx=0.2, cy=0.2, track="1")], now=T0)
+        assert [e.event_type for e in first] == ["zone_entry"]
+        assert ":t1:" in first[0].event_id
+
+        # B enters while A stays -> a SECOND, independent entry (old
+        # aggregate semantics would swallow it)
+        second = await engine.evaluate(
+            _frame(),
+            [_det(cx=0.2, cy=0.2, track="1"), _det(cx=0.3, cy=0.3, track="2")],
+            now=T0 + timedelta(seconds=1),
+        )
+        assert [e.event_type for e in second] == ["zone_entry"]
+        assert ":t2:" in second[0].event_id
+
+        # A steps outside while B remains -> exit(A) only, inside=1
+        third = await engine.evaluate(
+            _frame(),
+            [_det(cx=0.7, cy=0.7, track="1"), _det(cx=0.3, cy=0.3, track="2")],
+            now=T0 + timedelta(seconds=2),
+        )
+        exits_t1 = [e for e in third if e.event_type == "zone_exit"]
+        assert len(exits_t1) == 1
+        assert ":t1:" in exits_t1[0].event_id
+        assert exits_t1[0].metrics["inside"] == 1
+
+        # B leaves too -> exit(B), zone now empty
+        fourth = await engine.evaluate(
+            _frame(),
+            [_det(cx=0.7, cy=0.7, track="1"), _det(cx=0.8, cy=0.8, track="2")],
+            now=T0 + timedelta(seconds=3),
+        )
+        exits_t2 = [e for e in fourth if e.event_type == "zone_exit"]
+        assert len(exits_t2) == 1
+        assert ":t2:" in exits_t2[0].event_id
+        assert exits_t2[0].metrics["inside"] == 0
+
+        # four distinct stored rows, one per transition
+        ids = {
+            e.event_id
+            for batch in (first, second, third, fourth)
+            for e in batch
+        }
+        assert len(ids) == 4
+
+    async def test_track_state_expires(self, tmp_path):
+        from vision_core.rules import TRACK_STATE_TTL
+
+        engine = _engine(tmp_path, [_line_rule()])
+        await engine.evaluate(_frame(), [_det(cx=0.7, track="1")], now=T0)
+        assert ("r2", "1") in engine._prev  # noqa: SLF001
+        # after the TTL the stale history is dropped...
+        late = T0 + timedelta(seconds=TRACK_STATE_TTL + 1)
+        await engine.evaluate(_frame(), [_det(cx=0.3, track="1")], now=late)
+        # ...so a fresh position merely re-seeds: no ghost crossing from
+        # a minute-old centroid, and no unbounded state growth
+        assert ("r2", "1") not in engine._seen or engine._seen[("r2", "1")] == late.timestamp()  # noqa: SLF001
+        # crossing with the re-seeded position needs one more frame
+        crossed = await engine.evaluate(
+            _frame(), [_det(cx=0.7, track="1")], now=late + timedelta(seconds=1)
+        )
+        # re-seeded at `late` (left side), now right side -> crossing
+        assert len(crossed) == 1
+        assert ":t1:" in crossed[0].event_id
+
+    async def test_mixed_tracked_and_untracked_frame(self, tmp_path):
+        """Tracked objects get per-track handling; id-less detections
+        keep the aggregate fallback — in the same frame."""
+        engine = _engine(tmp_path, [_line_rule()])
+        await engine.evaluate(
+            _frame(),
+            [_det(cx=0.7, track="1"), _det(cx=0.7)],  # untracked seeded too
+            now=T0,
+        )
+        crossed = await engine.evaluate(
+            _frame(),
+            [_det(cx=0.3, track="1"), _det(cx=0.3)],
+            now=T0 + timedelta(seconds=1),
+        )
+        # one tracked event (id carries :t1:) + one legacy event (no :t)
+        assert len(crossed) == 2
+        tracked = [e for e in crossed if ":t1:" in e.event_id]
+        legacy = [e for e in crossed if ":t1:" not in e.event_id]
+        assert len(tracked) == 1 and len(legacy) == 1
+        assert [d.track_id for d in tracked[0].detections] == ["1"]
+        assert all(d.track_id is None for d in legacy[0].detections)

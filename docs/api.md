@@ -183,7 +183,11 @@ Registry + lifecycle for RTSP sources (blueprint V-03):
 
 ## Rules
 
-Configurable per-camera zone/line rules (blueprint V-06, gap M3):
+Configurable per-camera zone/line rules (blueprint V-06, gap M3).
+Per-track analytics (V-14): when camera detections carry ByteTrack
+ids, each object's entry/exit/crossing is evaluated and emitted
+independently (event ids carry `:t<track>`); detections without track
+ids keep the aggregate occupancy behaviour:
 
 - **Create** (`POST /rules`) stores a `RuleConfig`: `rule_id`,
   `camera_id` (must exist → else `404`), `name`, `kind`
