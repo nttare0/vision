@@ -125,6 +125,7 @@ def _build_stores(env: Mapping[str, str]):
     webhook_url = (env.get("VISION_WEBHOOK_URL") or "").strip()
     if webhook_url:
         from vision_core.notify import NotifyingEventRepository, WebhookNotifier
+        from vision_core.storage import SqliteWebhookOutbox
 
         events = NotifyingEventRepository(
             events,
@@ -134,6 +135,9 @@ def _build_stores(env: Mapping[str, str]):
                     env.get("VISION_WEBHOOK_MIN_SEVERITY") or "warning"
                 ).strip(),
                 timeout=float(env.get("VISION_WEBHOOK_TIMEOUT") or 5),
+                # Durable outbox (V-16): retries with backoff,
+                # dead-letter status and restart resume.
+                outbox=SqliteWebhookOutbox(directory / "events.db"),
             ),
         )
     audit = SqliteAuditRepository(directory / "audit.db")

@@ -1,19 +1,25 @@
-"""Webhook notifications for persisted events (blueprint V-07).
+"""Webhook notifications for persisted events (V-07, durable outbox V-16).
 
-Deterministic, best-effort delivery: an event is always persisted
-first, then POSTed as JSON to the configured webhook. Failures are
-logged and dropped — a dead endpoint must never block or fail the
-emission path (camera sessions, workers, ingest).
+Deterministic, persist-first delivery: an event is always persisted
+first, then queued in the durable ``webhook_outbox`` table and POSTed
+as JSON to the configured webhook. A dead endpoint never blocks or
+fails the emission path (camera sessions, workers, ingest).
 
-Delivery is bounded: at most ``max_pending`` fire-and-forget tasks are
-in flight; beyond that new notifications are dropped with a warning
-(no unbounded task or queue growth — blueprint guardrail).
+With an outbox (the API/runtime default) nothing is dropped: the
+delivery loop retries transient failures with bounded exponential
+backoff, parks poison messages as ``dead`` (dead-letter), and resumes
+pending rows after a process restart. Without an outbox (direct
+construction, tests) the legacy bounded fire-and-forget behavior is
+kept: at most ``max_pending`` in-flight tasks, extras dropped with a
+warning.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import time
 from datetime import datetime
 
 import httpx
@@ -25,6 +31,9 @@ from .storage import EventRepository
 logger = logging.getLogger("vision_core.notify")
 
 __all__ = ["NotifyingEventRepository", "WebhookNotifier"]
+
+# Delivered rows are kept this long for status reporting, then purged.
+_DELIVERED_RETENTION_S = 24 * 3600.0
 
 _SEVERITY_ORDER = {
     "debug": 0,
@@ -45,6 +54,12 @@ class WebhookNotifier:
         timeout: float = 5.0,
         max_pending: int = 64,
         client: httpx.AsyncClient | None = None,
+        outbox=None,
+        max_attempts: int = 8,
+        backoff_base: float = 2.0,
+        backoff_cap: float = 300.0,
+        poll_interval: float = 1.0,
+        batch: int = 32,
     ) -> None:
         if not url:
             raise ValueError("webhook url is required")
@@ -55,47 +70,168 @@ class WebhookNotifier:
         self._client = client or httpx.AsyncClient(timeout=timeout)
         self._max_pending = max_pending
         self._pending: set[asyncio.Task] = set()
+        # Durable outbox mode (V-16): retries, backoff, dead-letter
+        # and restart resume all live in the outbox table.
+        self._outbox = outbox
+        self._max_attempts = max_attempts
+        self._backoff_base = backoff_base
+        self._backoff_cap = backoff_cap
+        self._poll_interval = poll_interval
+        self._batch = batch
+        self._wake = asyncio.Event()
+        self._loop_task: asyncio.Task | None = None
+
+    @property
+    def outbox(self):
+        """The durable outbox this notifier writes to (None = legacy mode)."""
+        return self._outbox
 
     def should_notify(self, event: Event) -> bool:
         return _SEVERITY_ORDER.get(event.severity.value, 0) >= self._min
 
     def spawn(self, event: Event) -> None:
-        """Fire-and-forget delivery, bounded by ``max_pending``."""
+        """Queue one delivery; bounded by ``max_pending`` (legacy) or
+        made durable by the outbox (V-16)."""
         if not self.should_notify(event):
             return
-        if len(self._pending) >= self._max_pending:
-            logger.warning(
-                "webhook drop: %s at pending capacity (%s)",
-                event.event_id,
-                self._max_pending,
+        if self._outbox is None:
+            if len(self._pending) >= self._max_pending:
+                logger.warning(
+                    "webhook drop: %s at pending capacity (%s)",
+                    event.event_id,
+                    self._max_pending,
+                )
+                return
+            task: asyncio.Task = asyncio.get_running_loop().create_task(
+                self.send(event)
             )
+            self._pending.add(task)
+            task.add_done_callback(self._pending.discard)
             return
-        task = asyncio.get_running_loop().create_task(self.send(event))
+        task = asyncio.get_running_loop().create_task(self._enqueue(event))
         self._pending.add(task)
         task.add_done_callback(self._pending.discard)
 
+    async def _enqueue(self, event: Event) -> None:
+        """Persist the delivery intent first, then wake the loop (V-16)."""
+        try:
+            await self._outbox.enqueue(
+                event_id=event.event_id,
+                destination=self._url,
+                payload=event.model_dump_json(),
+                now=time.time(),
+            )
+        except Exception:  # noqa: BLE001 - emission path must not fail
+            logger.warning(
+                "webhook outbox enqueue failed for %s",
+                event.event_id,
+                exc_info=True,
+            )
+            return
+        self.start()
+        self._wake.set()
+
+    def start(self) -> None:
+        """Run the delivery loop (idempotent); resumes pending rows."""
+        if self._outbox is None:
+            return
+        if self._loop_task is not None and not self._loop_task.done():
+            return
+        self._loop_task = asyncio.get_running_loop().create_task(
+            self._deliver_loop()
+        )
+
+    async def _deliver_loop(self) -> None:
+        """Sweep due outbox rows until cancelled (shutdown or aclose)."""
+        while True:
+            try:
+                await self._sweep()
+            except Exception:  # noqa: BLE001 - the loop must survive
+                logger.warning("webhook outbox sweep failed", exc_info=True)
+            try:
+                # asyncio.timeout (not wait_for): cancelling the loop
+                # must interrupt immediately — wait_for's inner task
+                # can stall aclose() (same race fixed in rtsp.py).
+                async with asyncio.timeout(self._poll_interval):
+                    await self._wake.wait()
+                self._wake.clear()
+            except TimeoutError:
+                pass
+
+    async def _sweep(self) -> None:
+        """Attempt every due pending row once; update its durable state."""
+        rows = await self._outbox.due(time.time(), limit=self._batch)
+        for row in rows:
+            payload = json.loads(row["payload"])
+            delivered, label, transient = await self._post(
+                row["destination"],
+                payload,
+                event_type=str(payload.get("event_type") or ""),
+                event_id=row["event_id"],
+            )
+            attempts = int(row["attempts"]) + 1
+            if delivered:
+                await self._outbox.mark_delivered(
+                    row["event_id"], row["destination"], label, now=time.time()
+                )
+            elif transient and attempts < self._max_attempts:
+                delay = min(
+                    self._backoff_cap,
+                    self._backoff_base * (2 ** (attempts - 1)),
+                )
+                await self._outbox.mark_retry(
+                    row["event_id"],
+                    row["destination"],
+                    next_attempt_at=time.time() + delay,
+                    last_status=label,
+                )
+            else:
+                # permanent rejection (e.g. 4xx) or attempts exhausted
+                await self._outbox.mark_dead(
+                    row["event_id"], row["destination"], last_status=label
+                )
+        await self._outbox.purge_delivered(time.time() - _DELIVERED_RETENTION_S)
+
     async def send(self, event: Event) -> bool:
-        """One delivery attempt; True on 2xx. Never raises."""
+        """One delivery attempt; True on 2xx/409. Never raises."""
+        delivered, label, _transient = await self._post(
+            self._url,
+            event.model_dump(mode="json"),
+            event_type=event.event_type,
+            event_id=event.event_id,
+        )
+        if not delivered:
+            logger.warning(
+                "webhook delivery failed for %s (%s)", event.event_id, label
+            )
+        return delivered
+
+    async def _post(
+        self, url: str, payload: dict, *, event_type: str, event_id: str
+    ) -> tuple[bool, str, bool]:
+        """POST one payload; returns (delivered, status label, transient).
+
+        2xx and 409 (receiver already has it) count as delivered;
+        429/5xx/network errors are transient (retry with backoff);
+        any other 4xx is a permanent rejection → dead-letter.
+        """
         try:
             response = await self._client.post(
-                self._url,
-                json=event.model_dump(mode="json"),
+                url,
+                json=payload,
                 headers={
-                    "X-Vision-Event-Type": event.event_type,
-                    "X-Vision-Event-Id": event.event_id,
+                    "X-Vision-Event-Type": event_type,
+                    "X-Vision-Event-Id": event_id,
                 },
             )
         except Exception:  # noqa: BLE001 - best-effort by design
-            logger.warning("webhook delivery failed for %s", event.event_id)
-            return False
-        if response.status_code >= 300:
-            logger.warning(
-                "webhook rejected %s: HTTP %s",
-                event.event_id,
-                response.status_code,
-            )
-            return False
-        return True
+            return False, "error", True
+        code = response.status_code
+        if 200 <= code < 300 or code == 409:
+            return True, str(code), False
+        if code == 429 or code >= 500:
+            return False, str(code), True
+        return False, str(code), False
 
     async def drain(self, timeout: float = 5.0) -> None:
         """Wait for in-flight deliveries (tests, orderly shutdown)."""
@@ -104,6 +240,14 @@ class WebhookNotifier:
         await asyncio.wait(list(self._pending), timeout=timeout)
 
     async def aclose(self) -> None:
+        """Orderly shutdown: stop the delivery loop, drain, close (V-16)."""
+        if self._loop_task is not None and not self._loop_task.done():
+            self._loop_task.cancel()
+            try:
+                await self._loop_task
+            except asyncio.CancelledError:
+                pass
+        self._loop_task = None
         await self.drain()
         await self._client.aclose()
 

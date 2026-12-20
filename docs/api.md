@@ -245,9 +245,20 @@ Event acknowledgement and outbound webhooks (blueprint V-07):
   `warning`; `debug`/`info`/`critical` also accepted) is POSTed as
   the full event JSON with `X-Vision-Event-Type` /
   `X-Vision-Event-Id` headers. `VISION_WEBHOOK_TIMEOUT` (seconds,
-  default `5`) bounds each attempt. Delivery is **persist-first,
-  best-effort**: failures are logged and dropped, never block the
-  emitter, and at most 64 deliveries are in flight at once (excess is
-  dropped with a warning). One wrapper in `_build_stores` covers every
-  emission path — analysis jobs, camera windows, rule events, edge
-  ingest.
+  default `5`) bounds each attempt. Delivery is **persist-first and
+  durable (V-16)**: each notification is written to the
+  `webhook_outbox` table before any attempt, so a process restart or
+  a temporary outage never loses queued work. A delivery loop retries
+  transient failures (network, 429, 5xx) with bounded exponential
+  backoff (2 s → 300 s cap, 8 attempts), treats 409 as already
+  delivered, parks permanent rejections (other 4xx) as **dead
+  letters** immediately, and resumes pending rows on startup. One
+  wrapper in `_build_stores` covers every emission path — analysis
+  jobs, camera windows, rule events, edge ingest — and the emitter
+  is never blocked by a dead endpoint.
+- **Delivery status** (`GET /api/v1/webhook-outbox`, authenticated):
+  `{"pending", "delivered", "dead", "dead_letters": [...]}` with the
+  dead-letter rows' `event_id`, `attempts`, `last_status` and a
+  credential-redacted `destination` — the audit's "expose delivery
+  status and dead-letter failures" surface. Delivered rows are kept
+  24 h for reporting, then purged.
