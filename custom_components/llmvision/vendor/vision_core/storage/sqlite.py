@@ -89,6 +89,19 @@ CREATE TABLE IF NOT EXISTS rules (
     payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_rules_camera ON rules (camera_id);
+CREATE TABLE IF NOT EXISTS webhook_outbox (
+    event_id TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at REAL NOT NULL,
+    last_status TEXT,
+    state TEXT NOT NULL DEFAULT 'pending',
+    delivered_at REAL,
+    PRIMARY KEY (event_id, destination)
+);
+CREATE INDEX IF NOT EXISTS idx_webhook_outbox_due
+    ON webhook_outbox (state, next_attempt_at);
 """
 
 _MIGRATIONS = (
@@ -626,6 +639,110 @@ class SqliteAuditRepository(_SqliteBase):
             detail=json.loads(detail) if detail else None,
             occurred_at=_parse_dt_required(row["occurred_at"]),
         )
+
+
+class SqliteWebhookOutbox(_SqliteBase):
+    """Durable webhook delivery queue (V-16, audit finding 07).
+
+    Rows survive process restarts: ``pending`` rows are retried by the
+    notifier's delivery loop with bounded exponential backoff until
+    they are ``delivered`` or parked as ``dead`` (dead-letter). The
+    payload snapshot rides in the row, so delivery never depends on
+    the original event still existing.
+    """
+
+    async def enqueue(
+        self, *, event_id: str, destination: str, payload: str, now: float
+    ) -> bool:
+        """Queue one delivery; False when it was already queued (idempotent)."""
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "INSERT OR IGNORE INTO webhook_outbox "
+                "(event_id, destination, payload, attempts, next_attempt_at, "
+                " state) VALUES (?, ?, ?, 0, ?, 'pending')",
+                (event_id, destination, payload, now),
+            )
+            return cursor.rowcount > 0
+
+    async def due(self, now: float, limit: int = 32) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT event_id, destination, payload, attempts, "
+                " next_attempt_at, last_status, state "
+                "FROM webhook_outbox "
+                "WHERE state = 'pending' AND next_attempt_at <= ? "
+                "ORDER BY next_attempt_at, event_id LIMIT ?",
+                (now, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    async def mark_delivered(
+        self, event_id: str, destination: str, status: str, *, now: float
+    ) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE webhook_outbox SET state = 'delivered', "
+                "attempts = attempts + 1, last_status = ?, delivered_at = ? "
+                "WHERE event_id = ? AND destination = ?",
+                (status, now, event_id, destination),
+            )
+
+    async def mark_retry(
+        self,
+        event_id: str,
+        destination: str,
+        *,
+        next_attempt_at: float,
+        last_status: str,
+    ) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE webhook_outbox SET attempts = attempts + 1, "
+                "next_attempt_at = ?, last_status = ? "
+                "WHERE event_id = ? AND destination = ?",
+                (next_attempt_at, last_status, event_id, destination),
+            )
+
+    async def mark_dead(
+        self, event_id: str, destination: str, *, last_status: str
+    ) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE webhook_outbox SET state = 'dead', "
+                "attempts = attempts + 1, last_status = ? "
+                "WHERE event_id = ? AND destination = ?",
+                (last_status, event_id, destination),
+            )
+
+    async def stats(self) -> dict[str, int]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT state, COUNT(*) AS n FROM webhook_outbox GROUP BY state"
+            ).fetchall()
+        counts = {"pending": 0, "delivered": 0, "dead": 0}
+        for row in rows:
+            counts[row["state"]] = row["n"]
+        return counts
+
+    async def list_dead(self, limit: int = 50) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT event_id, destination, attempts, last_status, "
+                "next_attempt_at FROM webhook_outbox "
+                "WHERE state = 'dead' ORDER BY event_id LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    async def purge_delivered(self, older_than: float) -> int:
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM webhook_outbox "
+                "WHERE state = 'delivered' AND delivered_at IS NOT NULL "
+                "AND delivered_at < ?",
+                (older_than,),
+            )
+            return cursor.rowcount
 
 
 class SqliteCameraRepository(_SqliteBase):

@@ -395,5 +395,8 @@ class TestWebhookEnvEndToEnd:
             )
             assert isinstance(notified, NotifyingEventRepository)
         finally:
+            # stop the outbox delivery loop the app started (no
+            # lifespan under ASGITransport — V-16)
+            await app.state.webhook_notifier.aclose()
             server.shutdown()
             server.server_close()

@@ -407,16 +407,26 @@ def create_app(
     records = tokens_from_config(api_token, tokens)
     auth = _auth_dependency(records, audit)
 
+    # Webhook outbox loop (V-16): started on startup so pending rows
+    # from a previous process resume delivery immediately.
+    notifier = getattr(events, "notifier", None)
+
     lifespan = None
-    if cameras is not None:
+    if cameras is not None or notifier is not None:
 
         @contextlib.asynccontextmanager
         async def lifespan(_app):
             # Desired-state recovery (V-15): resume configured cameras
             # in the background; shutdown cancels the restore first.
-            cameras.schedule_restore()
+            if cameras is not None:
+                cameras.schedule_restore()
+            if notifier is not None:
+                notifier.start()
             yield
-            await cameras.stop_all()
+            if cameras is not None:
+                await cameras.stop_all()
+            if notifier is not None:
+                await notifier.aclose()
 
     app = FastAPI(
         title="Vision Platform API",
@@ -427,6 +437,34 @@ def create_app(
     # Exposed for introspection/tests: which object owns camera sessions
     # in this process (V-11 — the API process is the single owner).
     app.state.cameras = cameras
+    # Webhook outbox delivery loop owner (V-16): tests that skip the
+    # lifespan must await notifier.aclose() to stop it.
+    app.state.webhook_notifier = notifier
+
+    if notifier is not None and notifier.outbox is not None:
+        from vision_core.cameras import redact_url
+
+        @app.get("/api/v1/webhook-outbox", tags=["ops"])
+        async def webhook_outbox_status(
+            _identity: TokenIdentity = Depends(auth),
+        ) -> dict:
+            """Webhook delivery status + dead-letter failures (V-16)."""
+            outbox = notifier.outbox
+            stats = await outbox.stats()
+            dead = await outbox.list_dead(limit=50)
+            return {
+                **stats,
+                "dead_letters": [
+                    {
+                        "event_id": row["event_id"],
+                        "attempts": row["attempts"],
+                        "last_status": row["last_status"],
+                        "next_attempt_at": row["next_attempt_at"],
+                        "destination": redact_url(row["destination"]),
+                    }
+                    for row in dead
+                ],
+            }
 
     if cameras is not None:
         from .cameras import register_camera_routes  # local: worker-only setups stay light

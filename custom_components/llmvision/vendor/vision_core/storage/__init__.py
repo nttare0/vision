@@ -16,6 +16,7 @@ from .sqlite import (
     SqliteEventRepository,
     SqliteJobStore,
     SqliteRuleRepository,
+    SqliteWebhookOutbox,
 )
 
 __all__ = [
@@ -33,4 +34,5 @@ __all__ = [
     "SqliteEventRepository",
     "SqliteJobStore",
     "SqliteRuleRepository",
+    "SqliteWebhookOutbox",
 ]
