@@ -320,13 +320,18 @@ class RuleEngine:
     # ------------------------------------------------------------------ #
 
     def _allow(self, key: str, ts: datetime) -> bool:
+        cooldown = self._cooldown_for(key)
+        if cooldown <= 0.0:
+            # cooldown_s = 0 means "no cooldown" (contract documents it);
+            # the event-id bucket stays 1 s wide for idempotent replay.
+            return True
         last = self._last_emit.get(key)
         if last is None:
             return True
         # ``max(..., 1.0)`` pairs with the id bucket granularity: at most
         # one stored event per (rule, kind[, track]) per cooldown-sized
         # bucket.
-        cooldown = max(self._cooldown_for(key), 1.0)
+        cooldown = max(cooldown, 1.0)
         return ts.timestamp() - last >= cooldown
 
     def _cooldown_for(self, key: str) -> float:

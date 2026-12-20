@@ -69,6 +69,9 @@ class RuleConfig(BaseModel):
     label: str | None = None
     domain: str = "universal"
     severity: str = "warning"
+    # 0 = no cooldown (emit on every qualifying transition); any other
+    # value must be >= 1.0 s (the engine's minimum window and the
+    # event-id time-bucket width). Sub-second values are rejected.
     cooldown_s: float = Field(default=60.0, ge=0.0)
     enabled: bool = True
 
@@ -80,6 +83,11 @@ class RuleConfig(BaseModel):
             raise ValueError(
                 "rule_id must start with an alphanumeric and contain only "
                 "letters, digits, '.', '_' or '-'"
+            )
+        if not (self.cooldown_s == 0.0 or self.cooldown_s >= 1.0):
+            raise ValueError(
+                "cooldown_s must be 0 (no cooldown) or at least 1.0 "
+                f"second, got {self.cooldown_s}"
             )
         if not _SAFE_ID.match(self.camera_id):
             raise ValueError(

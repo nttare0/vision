@@ -557,3 +557,35 @@ class TestPerTrackAnalytics:
         assert len(tracked) == 1 and len(legacy) == 1
         assert [d.track_id for d in tracked[0].detections] == ["1"]
         assert all(d.track_id is None for d in legacy[0].detections)
+
+
+class TestCooldownContract:
+    """cooldown_s semantics: 0 = no cooldown, sub-second rejected (P3)."""
+
+    def test_zero_is_valid_and_means_no_cooldown(self):
+        rule = _zone_rule(cooldown_s=0.0)
+        assert rule.cooldown_s == 0.0
+
+    def test_subsecond_cooldown_rejected(self):
+        with pytest.raises(ValueError, match="cooldown_s"):
+            _zone_rule(cooldown_s=0.5)
+
+    def test_negative_cooldown_rejected(self):
+        with pytest.raises(ValueError):
+            _zone_rule(cooldown_s=-1.0)
+
+    def test_one_second_boundary_accepted(self):
+        assert _zone_rule(cooldown_s=1.0).cooldown_s == 1.0
+
+    async def test_zero_cooldown_reemits_immediately(self, tmp_path):
+        engine = _engine(tmp_path, [_zone_rule(cooldown_s=0.0)])
+        first = await engine.evaluate(_frame(), [_det()], now=T0)
+        assert len(first) == 1
+        # leave the zone (no exit rule → no event, state advances)
+        assert await engine.evaluate(_frame(), [], now=T0 + timedelta(seconds=1)) == []
+        # re-enter within any cooldown window → a 60 s rule would
+        # suppress this; cooldown 0 must emit again
+        second = await engine.evaluate(_frame(), [_det()], now=T0 + timedelta(seconds=2))
+        assert len(second) == 1
+        # distinct 1 s id buckets keep the two events separately stored
+        assert second[0].event_id != first[0].event_id

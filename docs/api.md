@@ -215,7 +215,11 @@ ids keep the aggregate occupancy behaviour:
   `region` (normalized rect) for zone kinds, `line` (segment with
   `forward`/`backward` direction names) for `line_cross`. Pairing is
   validated (`422`); `label` scopes a rule to one detection class,
-  `cooldown_s` (default 60) rate-limits emissions per rule+kind.
+  `cooldown_s` (default 60) rate-limits emissions per rule+kind:
+  **`0` disables the cooldown** (every qualifying transition emits);
+  any other value must be ≥ 1 s — the engine's minimum window and
+  the event-id time-bucket width — and sub-second values are
+  rejected with `422`.
 - **Read** (`GET /rules`, `GET /rules/{id}`) lists/gets rules, optional
   `?camera_id=` filter. **Update** (`PUT /rules/{id}`) replaces the row
   (body `rule_id` must match the URL → else `422`); **delete**
