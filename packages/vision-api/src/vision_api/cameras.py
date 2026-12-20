@@ -32,6 +32,7 @@ class CameraView(BaseModel):
     url: str
     location: str
     enabled: bool
+    auto_start: bool = False
     fps: float
     transport: str
     state: str
@@ -52,6 +53,7 @@ def _view(config: CameraConfig, cam_status: CameraStatus) -> CameraView:
         url=redact_url(config.url),  # credentials never leave the API (V-12)
         location=config.location,
         enabled=config.enabled,
+        auto_start=config.auto_start,
         fps=config.fps,
         transport=config.transport,
         state=cam_status.state.value,
@@ -105,6 +107,9 @@ def fleet_health(
         "starting": 0,
         "running": 0,
         "error": 0,
+        # intended auto-start fleet size (V-15): compare against the
+        # starting/running counts to watch recovery progress
+        "auto_start": 0,
     }
     counters = {
         "frames_processed": 0,
@@ -115,6 +120,8 @@ def fleet_health(
     attention: list[CameraAttention] = []
     for config, st in entries:
         totals[st.state.value] = totals.get(st.state.value, 0) + 1
+        if config.auto_start:
+            totals["auto_start"] += 1
         counters["frames_processed"] += st.frames_processed
         counters["detections_total"] += st.detections_total
         counters["restarts"] += st.restarts

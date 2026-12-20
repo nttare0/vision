@@ -412,6 +412,9 @@ def create_app(
 
         @contextlib.asynccontextmanager
         async def lifespan(_app):
+            # Desired-state recovery (V-15): resume configured cameras
+            # in the background; shutdown cancels the restore first.
+            cameras.schedule_restore()
             yield
             await cameras.stop_all()
 

@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS cameras (
     url TEXT NOT NULL,
     location TEXT NOT NULL DEFAULT '',
     enabled INTEGER NOT NULL DEFAULT 1,
+    auto_start INTEGER NOT NULL DEFAULT 0,
     fps REAL NOT NULL DEFAULT 1.0,
     transport TEXT NOT NULL DEFAULT 'tcp'
 );
@@ -100,6 +101,8 @@ _MIGRATIONS = (
     # Databases created before events were acknowledgeable (V-07).
     "ALTER TABLE events ADD COLUMN acked_at TEXT",
     "ALTER TABLE events ADD COLUMN acked_by TEXT",
+    # Databases created before cameras carried an auto-start policy (V-15).
+    "ALTER TABLE cameras ADD COLUMN auto_start INTEGER NOT NULL DEFAULT 0",
 )
 
 
@@ -636,11 +639,12 @@ class SqliteCameraRepository(_SqliteBase):
         with self._lock, self._conn:
             self._conn.execute(
                 "INSERT INTO cameras "
-                "(camera_id, name, url, location, enabled, fps, transport) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "(camera_id, name, url, location, enabled, auto_start, fps, transport) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(camera_id) DO UPDATE SET "
                 "name = excluded.name, url = excluded.url, "
                 "location = excluded.location, enabled = excluded.enabled, "
+                "auto_start = excluded.auto_start, "
                 "fps = excluded.fps, transport = excluded.transport",
                 (
                     config.camera_id,
@@ -648,6 +652,7 @@ class SqliteCameraRepository(_SqliteBase):
                     config.url,
                     config.location,
                     1 if config.enabled else 0,
+                    1 if config.auto_start else 0,
                     config.fps,
                     config.transport,
                 ),
@@ -682,6 +687,7 @@ class SqliteCameraRepository(_SqliteBase):
             url=row["url"],
             location=row["location"],
             enabled=bool(row["enabled"]),
+            auto_start=bool(row["auto_start"]),
             fps=row["fps"],
             transport=row["transport"],
         )

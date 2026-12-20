@@ -151,11 +151,20 @@ ack, webhook and dashboard visibility.
 Registry + lifecycle for RTSP sources (blueprint V-03):
 
 - **Register** (`POST /cameras`) stores `camera_id`, `name`, `url`
-  (`rtsp://`/`rtsps://`), `location`, `enabled`, `fps`, `transport`
-  (`tcp`/`udp`) — validation rejects anything else with `422`.
+  (`rtsp://`/`rtsps://`), `location`, `enabled`, `auto_start`, `fps`,
+  `transport` (`tcp`/`udp`) — validation rejects anything else with
+  `422`.
 - **Lifecycle is explicit**: registering never starts a stream;
   `POST /{id}/start` spawns the session task, `POST /{id}/stop` cancels
   it (idempotent). `enabled: false` cameras answer `409` on start.
+- **Auto-start recovery (V-15)**: `auto_start: true` cameras resume
+  when the platform starts — the lifespan schedules a staggered
+  restore (default 0.5 s between spawns) as a background task, so a
+  large fleet cannot cause a reconnect storm. Disabled cameras never
+  resume; cameras that fail to connect stay in the normal
+  retry/`error` health loop. `GET /cameras/health` totals include
+  `auto_start` (intended fleet size) beside the live
+  `starting`/`running` counts so recovery progress is visible.
 - **States**: `disabled` → `stopped` → `starting` → `running` (first
   frame received) → `error` (session failed; the manager retries after
   a delay while the camera is desired). `GET` reports `last_frame_at`,

@@ -31,6 +31,9 @@ class CameraConfig(BaseModel):
     url: str
     location: str = ""
     enabled: bool = True
+    # Resume this camera automatically when the platform starts
+    # (V-15 — desired-state recovery). Disabled cameras never resume.
+    auto_start: bool = False
     fps: float = Field(default=1.0, gt=0, le=60)
     transport: str = "tcp"
 
