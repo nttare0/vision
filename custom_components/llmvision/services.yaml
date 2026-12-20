@@ -624,6 +624,14 @@ create_event:
       selector:
         datetime:
 
+sync_status:
+  name: Sync Status
+  description: >-
+    Report headless sync outbox delivery status (V-16b): pending,
+    delivered and dead counts plus the dead-letter rows for the
+    configured headless destination.
+  fields: {}
+
 get_events:
   name: Get Events
   description: Get events from the LLM Vision Timeline

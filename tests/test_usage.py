@@ -122,7 +122,7 @@ class TestServiceWrapping:
     def test_setup_still_registers_twelve_services(self):
         hass = _make_hass()
         setup(hass, {})
-        assert hass.services.register.call_count == 12
+        assert hass.services.register.call_count == 13
 
 
 class TestUsageSensors:

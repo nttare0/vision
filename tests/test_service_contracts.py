@@ -32,6 +32,7 @@ EXPECTED_SERVICES = frozenset(
         "plate_delete",
         "plate_clear",
         "plate_export",
+        "sync_status",
     }
 )
 
@@ -48,6 +49,7 @@ EXPECTED_RESPONSE_ONLY = frozenset(
         "plate_delete",
         "plate_clear",
         "plate_export",
+        "sync_status",
     }
 )
 
@@ -126,6 +128,7 @@ class TestServicesYamlContract:
         assert required["plate_delete"] == {"plate"}
         assert required["plate_clear"] == set()
         assert required["plate_export"] == set()
+        assert required["sync_status"] == set()
 
 
 class TestIconParity:
