@@ -126,6 +126,7 @@ def evaluate(
     conf: float = 0.35,
     verify_sha256: str | None = None,
     benchmark_iterations: int = 30,
+    split: str | None = "eval",
 ) -> dict:
     """Run the full evaluation → report dict (see module docstring)."""
     if not model.is_file():
@@ -149,12 +150,29 @@ def evaluate(
     )
     verify = detector.verify()
 
+    # Split-aware evaluation (V-17): datasets that tag images with
+    # "split" are evaluated on the held-out split only — training
+    # scenes must not inflate the report. Datasets without splits
+    # (labelled-v1) evaluate every image, as before.
+    entries = [
+        e
+        for e in dataset["images"]
+        if split in ("all", None) or e.get("split", split) == split
+    ]
+    if not entries:
+        raise ValueError(
+            f"no images match split {split!r} (dataset has "
+            f"{sorted({e.get('split') for e in dataset['images']})})"
+        )
+
     root = dataset_path.parent
     e2e_started = time.perf_counter()
     results = []
+    conditions: list[str] = []
     image_hashes: list[str] = []
     first_image: Image.Image | None = None
-    for entry in dataset["images"]:
+    for entry in entries:
+        conditions.append(str(entry.get("condition", "all")))
         img_path = root / entry["file"]
         if not img_path.is_file():
             raise ValueError(f"dataset image missing: {img_path}")
@@ -180,6 +198,14 @@ def evaluate(
         ]
         results.append((preds, gts))
     detection = evaluate_detection(results)
+
+    # Per-condition breakdown (V-17): daylight/night/blur/occlusion/
+    # crowd/scale slices so degradation is visible instead of averaged
+    # away.
+    by_condition: dict[str, dict] = {}
+    for cond in sorted(set(conditions)):
+        subset = [r for r, c in zip(results, conditions) if c == cond]
+        by_condition[cond] = evaluate_detection(subset).as_dict()
 
     tracking_reports = []
     for seq in dataset.get("sequences", []):
@@ -235,6 +261,10 @@ def evaluate(
     dataset_tree_sha = hashlib.sha256(
         (dataset_path.read_bytes() + "".join(sorted(image_hashes)).encode())
     ).hexdigest()
+    detection_out = detection.as_dict()
+    detection_out["by_condition"] = by_condition
+    detection_out["images_evaluated"] = len(entries)
+    detection_out["split"] = split if split else "all"
     return {
         "model": {
             "path": str(model),
@@ -254,7 +284,7 @@ def evaluate(
         "environment": _environment(),
         "latency": {k: (round(v, 3) if isinstance(v, float) else v) for k, v in latency.items()},
         "end_to_end_seconds": round(e2e_seconds, 3),
-        "accuracy": detection.as_dict(),
+        "accuracy": detection_out,
         "tracking": tracking_reports,
     }
 
@@ -278,6 +308,12 @@ def main(argv: list[str] | None = None) -> int:
         help="fail when the model file hash differs (pin it in the model card)",
     )
     parser.add_argument("--report", type=Path, default=None, help="write JSON report here")
+    parser.add_argument(
+        "--split",
+        default="eval",
+        choices=["eval", "train", "all"],
+        help="which labelled split to evaluate (datasets without splits: all)",
+    )
     parser.add_argument("--benchmark-iterations", type=int, default=30)
     parser.add_argument(
         "--min-map50",
@@ -299,6 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         conf=args.conf,
         verify_sha256=args.verify_sha256,
         benchmark_iterations=args.benchmark_iterations,
+        split=args.split,
     )
     acc = report["accuracy"]
     print(f"model:      {report['model']['path']}")
@@ -310,6 +347,9 @@ def main(argv: list[str] | None = None) -> int:
     for label, m in acc["per_class"].items():
         print(f"  {label:12s} AP50={m['ap50']:.4f} P={m['precision']:.4f} "
               f"R={m['recall']:.4f} support={m['support']}")
+    for cond, m in acc.get("by_condition", {}).items():
+        print(f"  [{cond:10s}] mAP50={m['map50']:.4f} P={m['precision']:.4f} "
+              f"R={m['recall']:.4f} n={m.get('support', '?')}")
     for t in report["tracking"]:
         print(f"tracking[{t['id']}]: IDF1={t['idf1']:.4f} MOTA={t['mota']:.4f} "
               f"IDSW={t['id_switches']}")
