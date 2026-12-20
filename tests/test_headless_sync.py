@@ -8,15 +8,22 @@ integration: a broken sync must never break the timeline write.
 from __future__ import annotations
 
 import asyncio
+import os
+import time
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, Mock, patch
 
 from custom_components.llmvision.headless_sync import (
     PIPELINE_VERSION,
+    SyncOutboxStore,
     _PENDING,
+    _park_for_retry,
     build_event_payload,
+    resume_sync,
     schedule_sync,
+    shutdown_sync,
     sync_event,
+    sync_status_for,
 )
 from vision_contracts import Event as ContractEvent
 
@@ -333,3 +340,153 @@ async def _read_rows(db_path):
     async with aiosqlite.connect(db_path) as db:
         async with db.execute("SELECT uid FROM events") as cur:
             return [r[0] for r in await cur.fetchall()]
+
+
+
+# ==================== durable outbox (V-16b, F08) ====================
+
+
+def _outbox_hass(tmp_path):
+    hass = Mock()
+    hass.data = {}
+    hass.config = Mock()
+    hass.config.path = lambda *parts: str(tmp_path.joinpath(*parts))
+    return hass
+
+
+async def _wait_stats(hass, url, expect, timeout=5.0):
+    """Poll sync_status_for until the expected counts appear."""
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        last = await sync_status_for(hass, url)
+        if all(last.get(k) == v for k, v in expect.items()):
+            return last
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"stats never matched {expect}: last={last}")
+
+
+class TestSyncOutbox:
+    async def test_enqueue_is_durable_across_store_instances(self, tmp_path):
+        path = str(tmp_path / "sync_outbox.db")
+        first = SyncOutboxStore(path)
+        await first.enqueue("ev-durable", _payload(), time.time())
+        # a brand-new store (fresh process equivalent) sees the row
+        revived = SyncOutboxStore(path)
+        rows = await revived.due(time.time() + 1)
+        assert [r[0] for r in rows] == ["ev-durable"]
+        # replays stay idempotent
+        await revived.enqueue("ev-durable", _payload(), time.time())
+        assert len(await revived.due(time.time() + 1)) == 1
+
+    async def test_schedule_sync_delivers_and_marks(self, tmp_path):
+        hass = _outbox_hass(tmp_path)
+        url = "http://headless:8080"
+        sync_mock = AsyncMock(return_value=True)
+        with patch(
+            "custom_components.llmvision.headless_sync.async_get_clientsession",
+            return_value=_FakeSession(),
+        ), patch(
+            "custom_components.llmvision.headless_sync.sync_event", new=sync_mock
+        ):
+            schedule_sync(
+                hass, _timeline_event(), _entry({"headless_url": url, "headless_token": "t"})
+            )
+            assert len(_PENDING) == 1
+            await asyncio.gather(*list(_PENDING))
+            sync_mock.assert_awaited_once()
+            stats = await sync_status_for(hass, url)
+        assert stats["delivered"] == 1 and stats["pending"] == 0
+        await shutdown_sync(hass, url)
+
+    async def test_failed_attempt_parks_then_worker_delivers(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(
+            "custom_components.llmvision.headless_sync._BASE_DELAY", 0.05
+        )
+        monkeypatch.setattr(
+            "custom_components.llmvision.headless_sync._POLL_INTERVAL", 0.05
+        )
+        hass = _outbox_hass(tmp_path)
+        url = "http://headless:8080"
+        sync_mock = AsyncMock(side_effect=[False, True])
+        try:
+            with patch(
+                "custom_components.llmvision.headless_sync.async_get_clientsession",
+                return_value=_FakeSession(),
+            ), patch(
+                "custom_components.llmvision.headless_sync.sync_event",
+                new=sync_mock,
+            ):
+                schedule_sync(
+                    hass,
+                    _timeline_event(),
+                    _entry({"headless_url": url, "headless_token": "t"}),
+                )
+                await asyncio.gather(*list(_PENDING))
+                # first attempt failed → parked as pending with backoff
+                stats = await _wait_stats(hass, url, {"pending": 1})
+                assert stats["delivered"] == 0
+                # the worker retries and delivers
+                stats = await _wait_stats(hass, url, {"delivered": 1, "pending": 0})
+                assert sync_mock.await_count >= 2
+        finally:
+            await shutdown_sync(hass, url)
+
+    async def test_resume_sync_delivers_queued_rows(self, tmp_path, monkeypatch):
+        """Restart simulation: rows queued while 'down' are delivered on resume."""
+        monkeypatch.setattr(
+            "custom_components.llmvision.headless_sync._POLL_INTERVAL", 0.05
+        )
+        hass = _outbox_hass(tmp_path)
+        url = "http://headless:8080"
+        # rows exist from a previous run (worker was not running)
+        os.makedirs(str(tmp_path / "llmvision"), exist_ok=True)
+        store = SyncOutboxStore(str(tmp_path / "llmvision" / "sync_outbox.db"))
+        await store.enqueue("ev-old-1", _payload(uid="ev-old-1"), time.time())
+        sync_mock = AsyncMock(return_value=True)
+        try:
+            with patch(
+                "custom_components.llmvision.headless_sync.async_get_clientsession",
+                return_value=_FakeSession(),
+            ), patch(
+                "custom_components.llmvision.headless_sync.sync_event",
+                new=sync_mock,
+            ):
+                resume_sync(hass, url, "t")
+                stats = await _wait_stats(hass, url, {"delivered": 1})
+                sync_mock.assert_awaited_once()
+                assert sync_mock.call_args.args[3]["event_id"] == "ev-old-1"
+                assert stats["pending"] == 0
+        finally:
+            await shutdown_sync(hass, url)
+
+    async def test_dead_letter_after_max_attempts(self, tmp_path):
+        store = SyncOutboxStore(str(tmp_path / "sync_outbox.db"))
+        await store.enqueue("ev-dead", _payload(), time.time())
+        # walk the backoff ladder to the cap
+        await _park_for_retry(store, "ev-dead", 8, time.time())
+        stats = await store.stats()
+        assert stats == {"pending": 0, "delivered": 0, "dead": 1}
+        dead = await store.dead_letters()
+        assert dead[0]["event_id"] == "ev-dead"
+        assert dead[0]["attempts"] == 8
+        assert dead[0]["last_status"] == "failed"
+        # below the cap it stays retryable
+        await store.enqueue("ev-retry", _payload(), time.time())
+        await _park_for_retry(store, "ev-retry", 3, time.time())
+        stats = await store.stats()
+        assert stats["pending"] == 1 and stats["dead"] == 1
+
+    async def test_sync_status_reports_dead_letters(self, tmp_path):
+        hass = _outbox_hass(tmp_path)
+        url = "http://headless:8080"
+        os.makedirs(str(tmp_path / "llmvision"), exist_ok=True)
+        store = SyncOutboxStore(str(tmp_path / "llmvision" / "sync_outbox.db"))
+        await store.enqueue("ev-x", _payload(), time.time())
+        await _park_for_retry(store, "ev-x", 8, time.time())
+        status = await sync_status_for(hass, url)
+        assert status["dead"] == 1
+        assert status["dead_letters"][0]["event_id"] == "ev-x"
+        await shutdown_sync(hass, url)

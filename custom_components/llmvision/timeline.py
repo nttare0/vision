@@ -896,7 +896,13 @@ class Timeline:
         camera_name: str,
         label: str,
     ) -> None:
-        """Updates an existing event in the calendar."""
+        """Updates an existing event in the calendar.
+
+        One-way sync semantics (V-16b, audit finding 08): updates and
+        deletes are intentionally HA-local — the headless side keeps
+        its original ingested event. Only inserts are pushed, and they
+        are queued durably in the sync outbox before any attempt.
+        """
         await self.load_events()
 
         # Ensure dtstart and dtend are datetime objects
@@ -938,7 +944,7 @@ class Timeline:
         self,
         uid: str,
     ) -> bool:
-        """Deletes an event from the calendar."""
+        """Deletes an event from the calendar (HA-local by design — see update_event)."""
         _LOGGER.info(f"Deleting event with UID: {uid}")
 
         async def _delete_event_from_db(uid: str) -> bool:

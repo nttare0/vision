@@ -142,9 +142,20 @@ body and returns `202`. Re-sending the same `event_id` is a no-op success
 
 Two producers rely on that idempotency: the edge re-push (V-07) and the
 HA integration's timeline sync (V-10) — with `headless_url` +
-`headless_token` set in Settings → Headless sync, every new HA timeline
+`headless_token` set in Settings → Sync, every new HA timeline
 event arrives here with its `uid` as `event_id` and immediately gains
 ack, webhook and dashboard visibility.
+
+The HA side of that bridge is **durable (V-16b)**: each scheduled
+event is written to a restart-safe outbox in the HA config directory
+before the first attempt, retried with bounded exponential backoff
+while this instance is unreachable, and resumed automatically when HA
+restarts. Failures beyond the retry cap are dead-lettered instead of
+dropped; the `llmvision.sync_status` service reports
+`pending`/`delivered`/`dead` counts plus the dead-letter rows. The
+bridge stays **one-way** — timeline updates and deletes remain
+HA-local and are never pushed back (documented at the call sites in
+`timeline.py`).
 
 ## Cameras
 

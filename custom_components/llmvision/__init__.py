@@ -19,6 +19,8 @@ import logging
 # Declare variables
 from .const import (
     DOMAIN,
+    CONF_HEADLESS_TOKEN,
+    CONF_HEADLESS_URL,
     CONF_PROVIDER,
     CONF_API_KEY,
     CONF_IP_ADDRESS,
@@ -161,6 +163,13 @@ async def async_setup_entry(hass, entry):
         from .plates import async_setup_plate_cleanup  # avoids load-order cycle
 
         await async_setup_plate_cleanup(hass)
+        # V-16b: resume queued headless sync (audit finding 08) — a
+        # restart with undelivered outbox rows must not lose events.
+        headless_url = (entry.data.get(CONF_HEADLESS_URL) or "").strip()
+        if headless_url and entry.data.get(CONF_HEADLESS_TOKEN):
+            from .headless_sync import resume_sync  # avoids load-order cycle
+
+            resume_sync(hass, headless_url, entry.data[CONF_HEADLESS_TOKEN])
 
     # Sanitize provider config (remove api_key and value)
     sanitized_provider_config = {
@@ -222,6 +231,12 @@ async def async_unload_entry(hass, entry) -> bool:
         )
     else:
         unload_ok = True
+    # V-16b: stop the headless sync worker with the entry that owns it.
+    headless_url = (entry.data.get(CONF_HEADLESS_URL) or "").strip()
+    if headless_url:
+        from .headless_sync import shutdown_sync  # avoids load-order cycle
+
+        await shutdown_sync(hass, headless_url)
     return unload_ok
 
 
@@ -944,6 +959,30 @@ def setup(hass, config):
         )
         async_dispatcher_send(hass, SIGNAL_TIMELINE_UPDATED)
 
+    async def sync_status(data_call) -> dict:
+        """Handle the service call to report headless sync delivery status.
+
+        V-16b: pending/delivered/dead counts plus dead-letter rows for
+        the configured headless destination (audit finding 08).
+        """
+        config_entry = None
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if entry.data[CONF_PROVIDER] == "Settings":
+                config_entry = entry
+                break
+        if config_entry is None:
+            raise ServiceValidationError(
+                "Config entry not found. Please create the 'Settings' config entry first."
+            )
+        url = (config_entry.data.get(CONF_HEADLESS_URL) or "").strip()
+        if not url:
+            raise ServiceValidationError(
+                "Headless sync is not configured (Settings → Sync)."
+            )
+        from .headless_sync import sync_status_for
+
+        return await sync_status_for(hass, url)
+
     async def get_events(data_call) -> dict | None:
         """Handle the service call to get events"""
         # Find timeline config
@@ -1076,6 +1115,12 @@ def setup(hass, config):
         DOMAIN,
         "get_events",
         _tracked(get_events, "get_events"),
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.register(
+        DOMAIN,
+        "sync_status",
+        _tracked(sync_status, "sync_status"),
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.register(DOMAIN, "announce", _tracked(announce, "announce"))
