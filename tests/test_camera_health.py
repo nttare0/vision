@@ -87,6 +87,7 @@ class TestFleetHealth:
             "starting": 1,
             "running": 1,
             "error": 0,
+            "auto_start": 0,  # none of these cameras is auto-start (V-15)
         }
         assert snap.counters == {
             "frames_processed": 13,

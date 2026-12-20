@@ -20,6 +20,8 @@ The manager adds the outer loop the source cannot provide itself:
 
 from __future__ import annotations
 
+import builtins
+
 import asyncio
 import logging
 import time
@@ -248,6 +250,7 @@ class CameraManager:
         reconnect_delay: float = 2.0,
         source_kwargs: dict | None = None,
         rule_repo: RuleRepository | None = None,
+        restore_stagger_s: float = 0.5,
     ) -> None:
         self._repo = repo
         self._detect_factory = detect_factory
@@ -265,6 +268,11 @@ class CameraManager:
         self._tasks: dict[str, asyncio.Task] = {}
         self._status: dict[str, CameraStatus] = {}
         self._desired: set[str] = set()
+        # Desired-state recovery (V-15): background restore of
+        # auto-start cameras, paced so a large fleet cannot cause a
+        # reconnect storm.
+        self._restore_stagger = restore_stagger_s
+        self._restore_task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------ #
     # Registry
@@ -355,6 +363,47 @@ class CameraManager:
     # ------------------------------------------------------------------ #
     # Lifecycle
     # ------------------------------------------------------------------ #
+    def schedule_restore(self) -> asyncio.Task:
+        """Start ``restore_auto_started`` in the background (V-15).
+
+        Called once from the app lifespan on startup; idempotent while
+        a restore is still in flight. ``stop_all`` cancels it so a
+        shutdown mid-restore stays orderly.
+        """
+        if self._restore_task is not None and not self._restore_task.done():
+            return self._restore_task
+        self._restore_task = asyncio.create_task(self.restore_auto_started())
+        return self._restore_task
+
+    async def restore_auto_started(self) -> builtins.list[str]:
+        """Resume enabled ``auto_start`` cameras after a restart (V-15).
+
+        Cameras are started one at a time with a stagger between
+        spawns (``restore_stagger_s``) to avoid a reconnect storm; a
+        row that fails to start is logged and skipped so one bad
+        camera cannot abort the fleet restore. Returns the ids started
+        by this call — already-running cameras are left alone, so a
+        second call is a no-op.
+        """
+        configs = await self._repo.list()
+        targets = [c for c in configs if c.enabled and c.auto_start]
+        started: list[str] = []
+        for index, config in enumerate(targets):
+            if self._is_running(config.camera_id):
+                continue
+            try:
+                await self.start(config.camera_id)
+                started.append(config.camera_id)
+            except Exception:  # noqa: BLE001 - one bad row must not abort the fleet
+                logger.warning(
+                    "auto-start restore failed for camera %s",
+                    config.camera_id,
+                    exc_info=True,
+                )
+            if self._restore_stagger > 0 and index < len(targets) - 1:
+                await asyncio.sleep(self._restore_stagger)
+        return started
+
     async def start(self, camera_id: str) -> CameraStatus:
         """Spawn the session task (idempotent when already running)."""
         config = await self._repo.get(camera_id)
@@ -385,6 +434,13 @@ class CameraManager:
 
     async def stop_all(self) -> None:
         """Shut every session down — app lifespan / process exit."""
+        if self._restore_task is not None and not self._restore_task.done():
+            self._restore_task.cancel()
+            try:
+                await self._restore_task
+            except asyncio.CancelledError:
+                pass
+        self._restore_task = None
         self._desired.clear()
         tasks = [t for t in self._tasks.values() if not t.done()]
         self._tasks.clear()
