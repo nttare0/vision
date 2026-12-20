@@ -242,3 +242,90 @@ class TestRealModelPlumbing:
         assert acc["per_class"]["person"]["support"] == 1
         assert 0.0 <= acc["map50"] <= 1.0
         assert report["latency"]["mean_ms"] > 0
+
+
+class TestSplitAndConditions:
+    """V-17: held-out split filtering + per-condition breakdown."""
+
+    def _tagged_dataset(self, tmp_path: Path) -> Path:
+        images = []
+        for i, (split, condition) in enumerate(
+            [("train", "day"), ("eval", "day"), ("eval", "night")]
+        ):
+            name = f"images/t{i}.png"
+            _png(tmp_path / name)
+            images.append(
+                {
+                    "id": f"t{i}",
+                    "file": name,
+                    "split": split,
+                    "condition": condition,
+                    "boxes": [{"xywh": [0.4, 0.4, 0.2, 0.2], "label": "person"}],
+                }
+            )
+        path = tmp_path / "annotations.json"
+        path.write_text(json.dumps({"name": "tagged", "images": images}))
+        return path
+
+    def test_eval_split_excludes_training_images(self, tmp_path):
+        path = self._tagged_dataset(tmp_path)
+        report = evaluate(
+            TOY, path, labels=["person", "car", "dog"], benchmark_iterations=3
+        )
+        acc = report["accuracy"]
+        assert acc["split"] == "eval"
+        # only the two eval images were scored, not the train scene
+        assert acc["images_evaluated"] == 2
+        assert set(acc["by_condition"]) == {"day", "night"}
+
+    def test_split_all_includes_everything(self, tmp_path):
+        path = self._tagged_dataset(tmp_path)
+        report = evaluate(
+            TOY,
+            path,
+            labels=["person", "car", "dog"],
+            benchmark_iterations=3,
+            split="all",
+        )
+        assert report["accuracy"]["images_evaluated"] == 3
+
+    def test_missing_split_raises_clear_error(self, tmp_path):
+        # eval-only dataset, no train images to score
+        _png(tmp_path / "images/e0.png")
+        path = tmp_path / "annotations.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "name": "eval-only",
+                    "images": [
+                        {
+                            "id": "e0",
+                            "file": "images/e0.png",
+                            "split": "eval",
+                            "condition": "day",
+                            "boxes": [
+                                {"xywh": [0.4, 0.4, 0.2, 0.2], "label": "person"}
+                            ],
+                        }
+                    ],
+                }
+            )
+        )
+        with pytest.raises(ValueError, match="split"):
+            evaluate(
+                TOY,
+                path,
+                labels=["person", "car", "dog"],
+                benchmark_iterations=1,
+                split="train",
+            )
+
+    def test_by_condition_entries_are_structured(self, tmp_path):
+        path = self._tagged_dataset(tmp_path)
+        report = evaluate(
+            TOY, path, labels=["person", "car", "dog"], benchmark_iterations=3
+        )
+        for cond, m in report["accuracy"]["by_condition"].items():
+            assert cond in {"day", "night"}
+            assert 0.0 <= m["map50"] <= 1.0
+            assert "precision" in m and "recall" in m

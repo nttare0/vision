@@ -1,0 +1,445 @@
+{
+  "model": {
+    "path": "models/tiny-trained.onnx",
+    "sha256": "c7d30427d96dbd410f669c19bfed4dc491d520fc3ccb6f85862a1ad568b837ec",
+    "layout": "yolo",
+    "conf_threshold": 0.7,
+    "verify": {
+      "model": "models/tiny-trained.onnx",
+      "layout": "yolo",
+      "input_size": 320,
+      "input_shape": [
+        1,
+        3,
+        320,
+        320
+      ],
+      "outputs": [
+        "predictions"
+      ]
+    }
+  },
+  "dataset": {
+    "path": "datasets/labelled-v2/annotations.json",
+    "name": "labelled-v2",
+    "tree_sha256": "69f852cd4dce7711073d78d1d439c265a25c2f80a541a58b028d3e779ca16b5d",
+    "images": 84,
+    "sequences": 3,
+    "labels": [
+      "cat",
+      "cup",
+      "horse",
+      "person"
+    ]
+  },
+  "environment": {
+    "python": "3.11.2",
+    "platform": "Linux-6.1.158+-x86_64-with-glibc2.36",
+    "processor": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+    "cpu_count": 2,
+    "onnxruntime": "1.32.0"
+  },
+  "latency": {
+    "iterations": 30.0,
+    "mean_ms": 14.642,
+    "p50_ms": 14.499,
+    "p95_ms": 16.865,
+    "min_ms": 13.847,
+    "max_ms": 17.88,
+    "fps": 68.297,
+    "cpu_ms": 16.536,
+    "peak_rss_mb": 145.5
+  },
+  "end_to_end_seconds": 1.556,
+  "accuracy": {
+    "map50": 0.518668,
+    "map": 0.2957,
+    "precision": 0.167883,
+    "recall": 0.666667,
+    "images": 24,
+    "per_class": {
+      "cat": {
+        "ap50": 0.229463,
+        "ap": 0.138174,
+        "precision": 0.060606,
+        "recall": 0.461538,
+        "tp": 6,
+        "fp": 93,
+        "fn": 7,
+        "support": 13
+      },
+      "cup": {
+        "ap50": 0.58839,
+        "ap": 0.284601,
+        "precision": 0.269231,
+        "recall": 0.7,
+        "tp": 14,
+        "fp": 38,
+        "fn": 6,
+        "support": 20
+      },
+      "horse": {
+        "ap50": 0.612319,
+        "ap": 0.364018,
+        "precision": 0.153846,
+        "recall": 0.666667,
+        "tp": 8,
+        "fp": 44,
+        "fn": 4,
+        "support": 12
+      },
+      "person": {
+        "ap50": 0.6445,
+        "ap": 0.396005,
+        "precision": 0.253521,
+        "recall": 0.75,
+        "tp": 18,
+        "fp": 53,
+        "fn": 6,
+        "support": 24
+      }
+    },
+    "by_condition": {
+      "blur": {
+        "map50": 0.833333,
+        "map": 0.497049,
+        "precision": 0.204545,
+        "recall": 1.0,
+        "images": 4,
+        "per_class": {
+          "cat": {
+            "ap50": 0.333333,
+            "ap": 0.2,
+            "precision": 0.052632,
+            "recall": 1.0,
+            "tp": 1,
+            "fp": 18,
+            "fn": 0,
+            "support": 1
+          },
+          "cup": {
+            "ap50": 1.0,
+            "ap": 0.544444,
+            "precision": 0.428571,
+            "recall": 1.0,
+            "tp": 3,
+            "fp": 4,
+            "fn": 0,
+            "support": 3
+          },
+          "horse": {
+            "ap50": 1.0,
+            "ap": 0.7,
+            "precision": 0.125,
+            "recall": 1.0,
+            "tp": 1,
+            "fp": 7,
+            "fn": 0,
+            "support": 1
+          },
+          "person": {
+            "ap50": 1.0,
+            "ap": 0.54375,
+            "precision": 0.4,
+            "recall": 1.0,
+            "tp": 4,
+            "fp": 6,
+            "fn": 0,
+            "support": 4
+          }
+        }
+      },
+      "crowd": {
+        "map50": 0.532134,
+        "map": 0.36428,
+        "precision": 0.233333,
+        "recall": 0.56,
+        "images": 4,
+        "per_class": {
+          "cat": {
+            "ap50": 0.284091,
+            "ap": 0.170455,
+            "precision": 0.142857,
+            "recall": 0.375,
+            "tp": 3,
+            "fp": 18,
+            "fn": 5,
+            "support": 8
+          },
+          "cup": {
+            "ap50": 0.633333,
+            "ap": 0.436667,
+            "precision": 0.285714,
+            "recall": 0.666667,
+            "tp": 4,
+            "fp": 10,
+            "fn": 2,
+            "support": 6
+          },
+          "horse": {
+            "ap50": 0.6,
+            "ap": 0.4,
+            "precision": 0.272727,
+            "recall": 0.6,
+            "tp": 3,
+            "fp": 8,
+            "fn": 2,
+            "support": 5
+          },
+          "person": {
+            "ap50": 0.611111,
+            "ap": 0.45,
+            "precision": 0.285714,
+            "recall": 0.666667,
+            "tp": 4,
+            "fp": 10,
+            "fn": 2,
+            "support": 6
+          }
+        }
+      },
+      "day": {
+        "map50": 0.833333,
+        "map": 0.534375,
+        "precision": 0.163636,
+        "recall": 1.0,
+        "images": 4,
+        "per_class": {
+          "cat": {
+            "ap50": 0.333333,
+            "ap": 0.233333,
+            "precision": 0.058824,
+            "recall": 1.0,
+            "tp": 1,
+            "fp": 16,
+            "fn": 0,
+            "support": 1
+          },
+          "cup": {
+            "ap50": 1.0,
+            "ap": 0.566667,
+            "precision": 0.3,
+            "recall": 1.0,
+            "tp": 3,
+            "fp": 7,
+            "fn": 0,
+            "support": 3
+          },
+          "horse": {
+            "ap50": 1.0,
+            "ap": 0.6,
+            "precision": 0.090909,
+            "recall": 1.0,
+            "tp": 1,
+            "fp": 10,
+            "fn": 0,
+            "support": 1
+          },
+          "person": {
+            "ap50": 1.0,
+            "ap": 0.7375,
+            "precision": 0.235294,
+            "recall": 1.0,
+            "tp": 4,
+            "fp": 13,
+            "fn": 0,
+            "support": 4
+          }
+        }
+      },
+      "night": {
+        "map50": 0.4875,
+        "map": 0.258889,
+        "precision": 0.1875,
+        "recall": 0.666667,
+        "images": 4,
+        "per_class": {
+          "cat": {
+            "ap50": 0.0,
+            "ap": 0.0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "tp": 0,
+            "fp": 17,
+            "fn": 1,
+            "support": 1
+          },
+          "cup": {
+            "ap50": 0.666667,
+            "ap": 0.166667,
+            "precision": 0.666667,
+            "recall": 0.666667,
+            "tp": 2,
+            "fp": 1,
+            "fn": 1,
+            "support": 3
+          },
+          "horse": {
+            "ap50": 1.0,
+            "ap": 0.7,
+            "precision": 0.5,
+            "recall": 1.0,
+            "tp": 1,
+            "fp": 1,
+            "fn": 0,
+            "support": 1
+          },
+          "person": {
+            "ap50": 0.283333,
+            "ap": 0.168889,
+            "precision": 0.3,
+            "recall": 0.75,
+            "tp": 3,
+            "fp": 7,
+            "fn": 1,
+            "support": 4
+          }
+        }
+      },
+      "occlusion": {
+        "map50": 0.347222,
+        "map": 0.178472,
+        "precision": 0.104167,
+        "recall": 0.555556,
+        "images": 4,
+        "per_class": {
+          "cat": {
+            "ap50": 0.333333,
+            "ap": 0.233333,
+            "precision": 0.058824,
+            "recall": 1.0,
+            "tp": 1,
+            "fp": 16,
+            "fn": 0,
+            "support": 1
+          },
+          "cup": {
+            "ap50": 0.555556,
+            "ap": 0.155556,
+            "precision": 0.222222,
+            "recall": 0.666667,
+            "tp": 2,
+            "fp": 7,
+            "fn": 1,
+            "support": 3
+          },
+          "horse": {
+            "ap50": 0.0,
+            "ap": 0.0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "tp": 0,
+            "fp": 8,
+            "fn": 1,
+            "support": 1
+          },
+          "person": {
+            "ap50": 0.5,
+            "ap": 0.325,
+            "precision": 0.142857,
+            "recall": 0.5,
+            "tp": 2,
+            "fp": 12,
+            "fn": 2,
+            "support": 4
+          }
+        }
+      },
+      "scale": {
+        "map50": 0.291667,
+        "map": 0.083333,
+        "precision": 0.085714,
+        "recall": 0.375,
+        "images": 4,
+        "per_class": {
+          "cat": {
+            "ap50": 0.0,
+            "ap": 0.0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "tp": 0,
+            "fp": 8,
+            "fn": 1,
+            "support": 1
+          },
+          "cup": {
+            "ap50": 0.0,
+            "ap": 0.0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "tp": 0,
+            "fp": 9,
+            "fn": 2,
+            "support": 2
+          },
+          "horse": {
+            "ap50": 0.666667,
+            "ap": 0.283333,
+            "precision": 0.166667,
+            "recall": 0.666667,
+            "tp": 2,
+            "fp": 10,
+            "fn": 1,
+            "support": 3
+          },
+          "person": {
+            "ap50": 0.5,
+            "ap": 0.05,
+            "precision": 0.166667,
+            "recall": 0.5,
+            "tp": 1,
+            "fp": 5,
+            "fn": 1,
+            "support": 2
+          }
+        }
+      }
+    },
+    "images_evaluated": 24,
+    "split": "eval"
+  },
+  "tracking": [
+    {
+      "id": "crowd-motion",
+      "idf1": 0.447761,
+      "mota": -1.0,
+      "id_switches": 1,
+      "tp": 16,
+      "fp": 33,
+      "fn": 2,
+      "idtp": 15.0,
+      "idfp": 34.0,
+      "idfn": 3.0,
+      "frames": 6,
+      "gt_tracks": 3
+    },
+    {
+      "id": "night-motion",
+      "idf1": 0.3125,
+      "mota": -2.666667,
+      "id_switches": 0,
+      "tp": 5,
+      "fp": 21,
+      "fn": 1,
+      "idtp": 5.0,
+      "idfp": 21.0,
+      "idfn": 1.0,
+      "frames": 6,
+      "gt_tracks": 1
+    },
+    {
+      "id": "occlusion-grow",
+      "idf1": 0.121212,
+      "mota": -8.666667,
+      "id_switches": 0,
+      "tp": 4,
+      "fp": 56,
+      "fn": 2,
+      "idtp": 4.0,
+      "idfp": 56.0,
+      "idfn": 2.0,
+      "frames": 6,
+      "gt_tracks": 1
+    }
+  ]
+}

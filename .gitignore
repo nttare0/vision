@@ -37,3 +37,7 @@ dist/
 # Regenerable labelled-set material (see scripts/build_labelled_set.py)
 datasets/**/images/
 datasets/**/sequences/
+
+# Trained evaluation weights are regenerable (see docs/evaluation.md)
+models/*.onnx
+models/*.pt

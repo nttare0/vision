@@ -1,0 +1,3206 @@
+{
+  "classes": [
+    "person",
+    "cat",
+    "horse",
+    "cup"
+  ],
+  "images": [
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.107813,
+            0.11875,
+            0.335938,
+            0.223438
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.417187,
+            0.3875,
+            0.36875,
+            0.271875
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.33125,
+            0.179688,
+            0.373437,
+            0.478125
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene00_day.png",
+      "id": "scene00_day",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.107813,
+            0.11875,
+            0.335938,
+            0.223438
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.417187,
+            0.3875,
+            0.36875,
+            0.271875
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.33125,
+            0.179688,
+            0.373437,
+            0.478125
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene00_night.png",
+      "id": "scene00_night",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.107813,
+            0.11875,
+            0.335938,
+            0.223438
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.417187,
+            0.3875,
+            0.36875,
+            0.271875
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.33125,
+            0.179688,
+            0.373437,
+            0.478125
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene00_blur.png",
+      "id": "scene00_blur",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.107813,
+            0.11875,
+            0.335938,
+            0.223438
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.417187,
+            0.3875,
+            0.36875,
+            0.271875
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.33125,
+            0.179688,
+            0.373437,
+            0.478125
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene00_occlusion.png",
+      "id": "scene00_occlusion",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.532813,
+            0.704688,
+            0.1375,
+            0.090625
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.129688,
+            0.229687,
+            0.253125,
+            0.323437
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.515625,
+            0.428125,
+            0.240625,
+            0.176563
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.232813,
+            0.592187,
+            0.270313,
+            0.345313
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.025,
+            0.195312,
+            0.196875,
+            0.251563
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene00_crowd.png",
+      "id": "scene00_crowd",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.278125,
+            0.0,
+            0.495312,
+            0.634375
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.660937,
+            0.357812,
+            0.079687,
+            0.057813
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.304688,
+            0.803125,
+            0.076563,
+            0.0625
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene00_scale.png",
+      "id": "scene00_scale",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.3125,
+            0.2125,
+            0.1875,
+            0.123438
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.1625,
+            0.235937,
+            0.34375,
+            0.28125
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene01_day.png",
+      "id": "scene01_day",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.3125,
+            0.2125,
+            0.1875,
+            0.123438
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.1625,
+            0.235937,
+            0.34375,
+            0.28125
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene01_night.png",
+      "id": "scene01_night",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.3125,
+            0.2125,
+            0.1875,
+            0.123438
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.1625,
+            0.235937,
+            0.34375,
+            0.28125
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene01_blur.png",
+      "id": "scene01_blur",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.3125,
+            0.2125,
+            0.1875,
+            0.123438
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.1625,
+            0.235937,
+            0.34375,
+            0.28125
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene01_occlusion.png",
+      "id": "scene01_occlusion",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.304688,
+            0.257812,
+            0.220312,
+            0.145313
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.445312,
+            0.6125,
+            0.185938,
+            0.123438
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.198437,
+            0.515625,
+            0.195312,
+            0.14375
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.421875,
+            0.459375,
+            0.234375,
+            0.171875
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.095312,
+            0.079687,
+            0.201563,
+            0.164062
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene01_crowd.png",
+      "id": "scene01_crowd",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.351562,
+            0.0,
+            0.628125,
+            0.514062
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.0,
+            0.415625,
+            0.517188,
+            0.423438
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.478125,
+            0.126562,
+            0.085938,
+            0.070312
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene01_scale.png",
+      "id": "scene01_scale",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.61875,
+            0.032813,
+            0.38125,
+            0.28125
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.0,
+            0.609375,
+            0.3875,
+            0.285938
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.170313,
+            0.373437,
+            0.31875,
+            0.210938
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene02_day.png",
+      "id": "scene02_day",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.61875,
+            0.032813,
+            0.38125,
+            0.28125
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.0,
+            0.609375,
+            0.3875,
+            0.285938
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.170313,
+            0.373437,
+            0.31875,
+            0.210938
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene02_night.png",
+      "id": "scene02_night",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.61875,
+            0.032813,
+            0.38125,
+            0.28125
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.0,
+            0.609375,
+            0.3875,
+            0.285938
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.170313,
+            0.373437,
+            0.31875,
+            0.210938
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene02_blur.png",
+      "id": "scene02_blur",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.61875,
+            0.032813,
+            0.38125,
+            0.28125
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.0,
+            0.609375,
+            0.3875,
+            0.285938
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.170313,
+            0.373437,
+            0.31875,
+            0.210938
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene02_occlusion.png",
+      "id": "scene02_occlusion",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.0125,
+            0.325,
+            0.264062,
+            0.19375
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.442188,
+            0.110937,
+            0.120313,
+            0.079687
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.171875,
+            0.079687,
+            0.148438,
+            0.120313
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.51875,
+            0.098437,
+            0.123438,
+            0.090625
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.059375,
+            0.617188,
+            0.114062,
+            0.082812
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.401562,
+            0.546875,
+            0.275,
+            0.182812
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.682813,
+            0.257812,
+            0.210938,
+            0.270313
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.067187,
+            0.707812,
+            0.125,
+            0.092188
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene02_crowd.png",
+      "id": "scene02_crowd",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.13125,
+            0.604688,
+            0.098437,
+            0.125
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.754687,
+            0.326562,
+            0.098437,
+            0.079687
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene02_scale.png",
+      "id": "scene02_scale",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.6125,
+            0.565625,
+            0.339062,
+            0.434375
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.598437,
+            0.71875,
+            0.290625,
+            0.2375
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene03_day.png",
+      "id": "scene03_day",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.6125,
+            0.565625,
+            0.339062,
+            0.434375
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.598437,
+            0.71875,
+            0.290625,
+            0.2375
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene03_night.png",
+      "id": "scene03_night",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.6125,
+            0.565625,
+            0.339062,
+            0.434375
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.598437,
+            0.71875,
+            0.290625,
+            0.2375
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene03_blur.png",
+      "id": "scene03_blur",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.6125,
+            0.565625,
+            0.339062,
+            0.434375
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.598437,
+            0.71875,
+            0.290625,
+            0.2375
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene03_occlusion.png",
+      "id": "scene03_occlusion",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.246875,
+            0.68125,
+            0.26875,
+            0.220312
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.010937,
+            0.1875,
+            0.201563,
+            0.132812
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.117188,
+            0.335938,
+            0.251563,
+            0.184375
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.271875,
+            0.734375,
+            0.139063,
+            0.101562
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.679688,
+            0.692187,
+            0.109375,
+            0.089063
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.339062,
+            0.035937,
+            0.121875,
+            0.15625
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene03_crowd.png",
+      "id": "scene03_crowd",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.646875,
+            0.459375,
+            0.09375,
+            0.060937
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.357812,
+            0.034375,
+            0.642188,
+            0.823438
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene03_scale.png",
+      "id": "scene03_scale",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.378125,
+            0.440625,
+            0.404687,
+            0.51875
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.023438,
+            0.123438,
+            0.39375,
+            0.260937
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene04_day.png",
+      "id": "scene04_day",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.378125,
+            0.440625,
+            0.404687,
+            0.51875
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.023438,
+            0.123438,
+            0.39375,
+            0.260937
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene04_night.png",
+      "id": "scene04_night",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.378125,
+            0.440625,
+            0.404687,
+            0.51875
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.023438,
+            0.123438,
+            0.39375,
+            0.260937
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene04_blur.png",
+      "id": "scene04_blur",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.378125,
+            0.440625,
+            0.404687,
+            0.51875
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.023438,
+            0.123438,
+            0.39375,
+            0.260937
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene04_occlusion.png",
+      "id": "scene04_occlusion",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.525,
+            0.832812,
+            0.175,
+            0.115625
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.221875,
+            0.0125,
+            0.223438,
+            0.285938
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.154688,
+            0.145313,
+            0.145313,
+            0.11875
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.15625,
+            0.010937,
+            0.16875,
+            0.215625
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.225,
+            0.16875,
+            0.14375,
+            0.184375
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene04_crowd.png",
+      "id": "scene04_crowd",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.401562,
+            0.145313,
+            0.598437,
+            0.440625
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.55625,
+            0.114062,
+            0.1125,
+            0.082812
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene04_scale.png",
+      "id": "scene04_scale",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.273438,
+            0.495312,
+            0.365625,
+            0.298438
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.571875,
+            0.490625,
+            0.160938,
+            0.13125
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.73125,
+            0.15,
+            0.165625,
+            0.2125
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene05_day.png",
+      "id": "scene05_day",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.273438,
+            0.495312,
+            0.365625,
+            0.298438
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.571875,
+            0.490625,
+            0.160938,
+            0.13125
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.73125,
+            0.15,
+            0.165625,
+            0.2125
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene05_night.png",
+      "id": "scene05_night",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.273438,
+            0.495312,
+            0.365625,
+            0.298438
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.571875,
+            0.490625,
+            0.160938,
+            0.13125
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.73125,
+            0.15,
+            0.165625,
+            0.2125
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene05_blur.png",
+      "id": "scene05_blur",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.273438,
+            0.495312,
+            0.365625,
+            0.298438
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.571875,
+            0.490625,
+            0.160938,
+            0.13125
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.73125,
+            0.15,
+            0.165625,
+            0.2125
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene05_occlusion.png",
+      "id": "scene05_occlusion",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.445312,
+            0.226562,
+            0.2,
+            0.25625
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.195312,
+            0.507812,
+            0.214062,
+            0.273438
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.273438,
+            0.403125,
+            0.271875,
+            0.348438
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.695312,
+            0.64375,
+            0.259375,
+            0.190625
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.03125,
+            0.260937,
+            0.248438,
+            0.31875
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.0,
+            0.714063,
+            0.223438,
+            0.285938
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.584375,
+            0.040625,
+            0.201563,
+            0.132812
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene05_crowd.png",
+      "id": "scene05_crowd",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.0,
+            0.303125,
+            0.564063,
+            0.4625
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.789062,
+            0.792188,
+            0.08125,
+            0.059375
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.13125,
+            0.554688,
+            0.629687,
+            0.41875
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene05_scale.png",
+      "id": "scene05_scale",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.242188,
+            0.34375,
+            0.182812,
+            0.134375
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene06_day.png",
+      "id": "scene06_day",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.242188,
+            0.34375,
+            0.182812,
+            0.134375
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene06_night.png",
+      "id": "scene06_night",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.242188,
+            0.34375,
+            0.182812,
+            0.134375
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene06_blur.png",
+      "id": "scene06_blur",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.242188,
+            0.34375,
+            0.182812,
+            0.134375
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene06_occlusion.png",
+      "id": "scene06_occlusion",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.285938,
+            0.214062,
+            0.245312,
+            0.2
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.45625,
+            0.25625,
+            0.192188,
+            0.126562
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.051562,
+            0.334375,
+            0.257812,
+            0.329688
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.676562,
+            0.640625,
+            0.101562,
+            0.075
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.221875,
+            0.054688,
+            0.117188,
+            0.095312
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene06_crowd.png",
+      "id": "scene06_crowd",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.171875,
+            0.248438,
+            0.10625,
+            0.135937
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.0,
+            0.24375,
+            0.560937,
+            0.71875
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.351562,
+            0.629687,
+            0.06875,
+            0.05
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene06_scale.png",
+      "id": "scene06_scale",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.690625,
+            0.120313,
+            0.2,
+            0.25625
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene07_day.png",
+      "id": "scene07_day",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.690625,
+            0.120313,
+            0.2,
+            0.25625
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene07_night.png",
+      "id": "scene07_night",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.690625,
+            0.120313,
+            0.2,
+            0.25625
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene07_blur.png",
+      "id": "scene07_blur",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.690625,
+            0.120313,
+            0.2,
+            0.25625
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene07_occlusion.png",
+      "id": "scene07_occlusion",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.707812,
+            0.776563,
+            0.140625,
+            0.114062
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.257812,
+            0.810937,
+            0.167187,
+            0.123438
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.564063,
+            0.017188,
+            0.226562,
+            0.167187
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.217188,
+            0.701562,
+            0.198437,
+            0.253125
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.5125,
+            0.829688,
+            0.107813,
+            0.070312
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.775,
+            0.092188,
+            0.135937,
+            0.089063
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene07_crowd.png",
+      "id": "scene07_crowd",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.409375,
+            0.0,
+            0.495312,
+            0.365625
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.7125,
+            0.6625,
+            0.085938,
+            0.109375
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene07_scale.png",
+      "id": "scene07_scale",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.259375,
+            0.43125,
+            0.321875,
+            0.4125
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.607812,
+            0.471875,
+            0.235937,
+            0.15625
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.426563,
+            0.090625,
+            0.307812,
+            0.204687
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene08_day.png",
+      "id": "scene08_day",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.259375,
+            0.43125,
+            0.321875,
+            0.4125
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.607812,
+            0.471875,
+            0.235937,
+            0.15625
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.426563,
+            0.090625,
+            0.307812,
+            0.204687
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene08_night.png",
+      "id": "scene08_night",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.259375,
+            0.43125,
+            0.321875,
+            0.4125
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.607812,
+            0.471875,
+            0.235937,
+            0.15625
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.426563,
+            0.090625,
+            0.307812,
+            0.204687
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene08_blur.png",
+      "id": "scene08_blur",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.259375,
+            0.43125,
+            0.321875,
+            0.4125
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.607812,
+            0.471875,
+            0.235937,
+            0.15625
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.426563,
+            0.090625,
+            0.307812,
+            0.204687
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene08_occlusion.png",
+      "id": "scene08_occlusion",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.095312,
+            0.490625,
+            0.179688,
+            0.229687
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.134375,
+            0.015625,
+            0.226562,
+            0.184375
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.101562,
+            0.0875,
+            0.184375,
+            0.135937
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.759375,
+            0.751563,
+            0.240625,
+            0.196875
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.4375,
+            0.092188,
+            0.160938,
+            0.20625
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.204687,
+            0.625,
+            0.271875,
+            0.179688
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.103125,
+            0.709375,
+            0.2625,
+            0.214062
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene08_crowd.png",
+      "id": "scene08_crowd",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.0,
+            0.571875,
+            0.642188,
+            0.426563
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene08_scale.png",
+      "id": "scene08_scale",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.289062,
+            0.184375,
+            0.221875,
+            0.146875
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene09_day.png",
+      "id": "scene09_day",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.289062,
+            0.184375,
+            0.221875,
+            0.146875
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene09_night.png",
+      "id": "scene09_night",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.289062,
+            0.184375,
+            0.221875,
+            0.146875
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene09_blur.png",
+      "id": "scene09_blur",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.289062,
+            0.184375,
+            0.221875,
+            0.146875
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene09_occlusion.png",
+      "id": "scene09_occlusion",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.139063,
+            0.295312,
+            0.24375,
+            0.198437
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.353125,
+            0.665625,
+            0.134375,
+            0.109375
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.184375,
+            0.573438,
+            0.123438,
+            0.08125
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.048438,
+            0.398438,
+            0.109375,
+            0.071875
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.6625,
+            0.789062,
+            0.13125,
+            0.096875
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.103125,
+            0.704688,
+            0.101562,
+            0.067187
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene09_crowd.png",
+      "id": "scene09_crowd",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.196875,
+            0.685937,
+            0.085938,
+            0.070312
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene09_scale.png",
+      "id": "scene09_scale",
+      "split": "train"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.320312,
+            0.473438,
+            0.275,
+            0.351562
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.351562,
+            0.140625,
+            0.154688,
+            0.198437
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.557813,
+            0.49375,
+            0.221875,
+            0.146875
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene10_day.png",
+      "id": "scene10_day",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.320312,
+            0.473438,
+            0.275,
+            0.351562
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.351562,
+            0.140625,
+            0.154688,
+            0.198437
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.557813,
+            0.49375,
+            0.221875,
+            0.146875
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene10_night.png",
+      "id": "scene10_night",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.320312,
+            0.473438,
+            0.275,
+            0.351562
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.351562,
+            0.140625,
+            0.154688,
+            0.198437
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.557813,
+            0.49375,
+            0.221875,
+            0.146875
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene10_blur.png",
+      "id": "scene10_blur",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.320312,
+            0.473438,
+            0.275,
+            0.351562
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.351562,
+            0.140625,
+            0.154688,
+            0.198437
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.557813,
+            0.49375,
+            0.221875,
+            0.146875
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene10_occlusion.png",
+      "id": "scene10_occlusion",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.407813,
+            0.257812,
+            0.142187,
+            0.115625
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.078125,
+            0.1,
+            0.171875,
+            0.114062
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.514062,
+            0.75625,
+            0.215625,
+            0.142187
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.0875,
+            0.115625,
+            0.257812,
+            0.189062
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.265625,
+            0.553125,
+            0.210938,
+            0.270313
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.323437,
+            0.214062,
+            0.228125,
+            0.292187
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene10_crowd.png",
+      "id": "scene10_crowd",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.323437,
+            0.317188,
+            0.532813,
+            0.682813
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.776563,
+            0.459375,
+            0.079687,
+            0.051562
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.410938,
+            0.065625,
+            0.467187,
+            0.382812
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene10_scale.png",
+      "id": "scene10_scale",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.582812,
+            0.085938,
+            0.195312,
+            0.14375
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.148438,
+            0.13125,
+            0.267188,
+            0.196875
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene11_day.png",
+      "id": "scene11_day",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.582812,
+            0.085938,
+            0.195312,
+            0.14375
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.148438,
+            0.13125,
+            0.267188,
+            0.196875
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene11_night.png",
+      "id": "scene11_night",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.582812,
+            0.085938,
+            0.195312,
+            0.14375
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.148438,
+            0.13125,
+            0.267188,
+            0.196875
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene11_blur.png",
+      "id": "scene11_blur",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.582812,
+            0.085938,
+            0.195312,
+            0.14375
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.148438,
+            0.13125,
+            0.267188,
+            0.196875
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene11_occlusion.png",
+      "id": "scene11_occlusion",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.659375,
+            0.321875,
+            0.117188,
+            0.076563
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.54375,
+            0.203125,
+            0.196875,
+            0.251563
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.634375,
+            0.228125,
+            0.182812,
+            0.120313
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.553125,
+            0.34375,
+            0.23125,
+            0.170313
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.425,
+            0.198437,
+            0.217188,
+            0.159375
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene11_crowd.png",
+      "id": "scene11_crowd",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.253125,
+            0.25,
+            0.0875,
+            0.110937
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene11_scale.png",
+      "id": "scene11_scale",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.115625,
+            0.020313,
+            0.401562,
+            0.514062
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.504687,
+            0.503125,
+            0.3875,
+            0.496875
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.234375,
+            0.467187,
+            0.214062,
+            0.157812
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene12_day.png",
+      "id": "scene12_day",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.115625,
+            0.020313,
+            0.401562,
+            0.514062
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.504687,
+            0.503125,
+            0.3875,
+            0.496875
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.234375,
+            0.467187,
+            0.214062,
+            0.157812
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene12_night.png",
+      "id": "scene12_night",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.115625,
+            0.020313,
+            0.401562,
+            0.514062
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.504687,
+            0.503125,
+            0.3875,
+            0.496875
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.234375,
+            0.467187,
+            0.214062,
+            0.157812
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene12_blur.png",
+      "id": "scene12_blur",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "person",
+          "xywh": [
+            0.115625,
+            0.020313,
+            0.401562,
+            0.514062
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.504687,
+            0.503125,
+            0.3875,
+            0.496875
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.234375,
+            0.467187,
+            0.214062,
+            0.157812
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene12_occlusion.png",
+      "id": "scene12_occlusion",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cat",
+          "xywh": [
+            0.759375,
+            0.485938,
+            0.240625,
+            0.159375
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.470313,
+            0.24375,
+            0.15625,
+            0.103125
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.20625,
+            0.11875,
+            0.1125,
+            0.073438
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.65625,
+            0.753125,
+            0.114062,
+            0.082812
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.38125,
+            0.053125,
+            0.267188,
+            0.342187
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.098437,
+            0.051562,
+            0.189062,
+            0.154688
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene12_crowd.png",
+      "id": "scene12_crowd",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.320312,
+            0.073438,
+            0.523438,
+            0.385937
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.09375,
+            0.342187,
+            0.476562,
+            0.390625
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.482812,
+            0.209375,
+            0.06875,
+            0.05625
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene12_scale.png",
+      "id": "scene12_scale",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.146875,
+            0.109375,
+            0.384375,
+            0.314063
+          ]
+        }
+      ],
+      "condition": "day",
+      "file": "images/scene13_day.png",
+      "id": "scene13_day",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.146875,
+            0.109375,
+            0.384375,
+            0.314063
+          ]
+        }
+      ],
+      "condition": "night",
+      "file": "images/scene13_night.png",
+      "id": "scene13_night",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.146875,
+            0.109375,
+            0.384375,
+            0.314063
+          ]
+        }
+      ],
+      "condition": "blur",
+      "file": "images/scene13_blur.png",
+      "id": "scene13_blur",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.146875,
+            0.109375,
+            0.384375,
+            0.314063
+          ]
+        }
+      ],
+      "condition": "occlusion",
+      "file": "images/scene13_occlusion.png",
+      "id": "scene13_occlusion",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "horse",
+          "xywh": [
+            0.540625,
+            0.357812,
+            0.15,
+            0.121875
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.384375,
+            0.340625,
+            0.109375,
+            0.079687
+          ]
+        },
+        {
+          "label": "cup",
+          "xywh": [
+            0.448437,
+            0.298438,
+            0.271875,
+            0.2
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.0,
+            0.492188,
+            0.229687,
+            0.1875
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.603125,
+            0.814063,
+            0.125,
+            0.159375
+          ]
+        },
+        {
+          "label": "horse",
+          "xywh": [
+            0.385937,
+            0.50625,
+            0.259375,
+            0.2125
+          ]
+        },
+        {
+          "label": "cat",
+          "xywh": [
+            0.115625,
+            0.835938,
+            0.132812,
+            0.0875
+          ]
+        },
+        {
+          "label": "person",
+          "xywh": [
+            0.726562,
+            0.532813,
+            0.253125,
+            0.323437
+          ]
+        }
+      ],
+      "condition": "crowd",
+      "file": "images/scene13_crowd.png",
+      "id": "scene13_crowd",
+      "split": "eval"
+    },
+    {
+      "boxes": [
+        {
+          "label": "cup",
+          "xywh": [
+            0.301563,
+            0.379688,
+            0.078125,
+            0.05625
+          ]
+        }
+      ],
+      "condition": "scale",
+      "file": "images/scene13_scale.png",
+      "id": "scene13_scale",
+      "split": "eval"
+    }
+  ],
+  "name": "labelled-v2",
+  "notes": "Deterministic composited scenes: subject crops from scikit-image samples pasted at exact boxes, transformed per condition (day/night/blur/occlusion/crowd/scale). Scenes 10-13 are held out from training. See SOURCES.md.",
+  "sequences": [
+    {
+      "frames": [
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "m1",
+              "xywh": [
+                0.140625,
+                0.359375,
+                0.21875,
+                0.279687
+              ]
+            },
+            {
+              "label": "cat",
+              "track": "m2",
+              "xywh": [
+                0.509375,
+                0.290625,
+                0.179688,
+                0.11875
+              ]
+            },
+            {
+              "label": "horse",
+              "track": "m3",
+              "xywh": [
+                0.35,
+                0.576562,
+                0.3,
+                0.245312
+              ]
+            }
+          ],
+          "file": "sequences/crowd-motion_0.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "m1",
+              "xywh": [
+                0.170313,
+                0.359375,
+                0.21875,
+                0.279687
+              ]
+            },
+            {
+              "label": "cat",
+              "track": "m2",
+              "xywh": [
+                0.539062,
+                0.290625,
+                0.179688,
+                0.11875
+              ]
+            },
+            {
+              "label": "horse",
+              "track": "m3",
+              "xywh": [
+                0.379688,
+                0.576562,
+                0.3,
+                0.245312
+              ]
+            }
+          ],
+          "file": "sequences/crowd-motion_1.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "m1",
+              "xywh": [
+                0.2,
+                0.359375,
+                0.21875,
+                0.279687
+              ]
+            },
+            {
+              "label": "cat",
+              "track": "m2",
+              "xywh": [
+                0.56875,
+                0.290625,
+                0.179688,
+                0.11875
+              ]
+            },
+            {
+              "label": "horse",
+              "track": "m3",
+              "xywh": [
+                0.409375,
+                0.576562,
+                0.3,
+                0.245312
+              ]
+            }
+          ],
+          "file": "sequences/crowd-motion_2.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "m1",
+              "xywh": [
+                0.229687,
+                0.359375,
+                0.21875,
+                0.279687
+              ]
+            },
+            {
+              "label": "cat",
+              "track": "m2",
+              "xywh": [
+                0.6,
+                0.290625,
+                0.179688,
+                0.11875
+              ]
+            },
+            {
+              "label": "horse",
+              "track": "m3",
+              "xywh": [
+                0.439063,
+                0.576562,
+                0.3,
+                0.245312
+              ]
+            }
+          ],
+          "file": "sequences/crowd-motion_3.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "m1",
+              "xywh": [
+                0.259375,
+                0.359375,
+                0.21875,
+                0.279687
+              ]
+            },
+            {
+              "label": "cat",
+              "track": "m2",
+              "xywh": [
+                0.629687,
+                0.290625,
+                0.179688,
+                0.11875
+              ]
+            },
+            {
+              "label": "horse",
+              "track": "m3",
+              "xywh": [
+                0.46875,
+                0.576562,
+                0.3,
+                0.245312
+              ]
+            }
+          ],
+          "file": "sequences/crowd-motion_4.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "m1",
+              "xywh": [
+                0.290625,
+                0.359375,
+                0.21875,
+                0.279687
+              ]
+            },
+            {
+              "label": "cat",
+              "track": "m2",
+              "xywh": [
+                0.659375,
+                0.290625,
+                0.179688,
+                0.11875
+              ]
+            },
+            {
+              "label": "horse",
+              "track": "m3",
+              "xywh": [
+                0.5,
+                0.576562,
+                0.3,
+                0.245312
+              ]
+            }
+          ],
+          "file": "sequences/crowd-motion_5.png"
+        }
+      ],
+      "id": "crowd-motion"
+    },
+    {
+      "frames": [
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "n1",
+              "xywh": [
+                0.15,
+                0.307812,
+                0.3,
+                0.384375
+              ]
+            }
+          ],
+          "file": "sequences/night-motion_0.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "n1",
+              "xywh": [
+                0.229687,
+                0.307812,
+                0.3,
+                0.384375
+              ]
+            }
+          ],
+          "file": "sequences/night-motion_1.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "n1",
+              "xywh": [
+                0.309375,
+                0.307812,
+                0.3,
+                0.384375
+              ]
+            }
+          ],
+          "file": "sequences/night-motion_2.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "n1",
+              "xywh": [
+                0.389062,
+                0.307812,
+                0.3,
+                0.384375
+              ]
+            }
+          ],
+          "file": "sequences/night-motion_3.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "n1",
+              "xywh": [
+                0.46875,
+                0.307812,
+                0.3,
+                0.384375
+              ]
+            }
+          ],
+          "file": "sequences/night-motion_4.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "n1",
+              "xywh": [
+                0.55,
+                0.307812,
+                0.3,
+                0.384375
+              ]
+            }
+          ],
+          "file": "sequences/night-motion_5.png"
+        }
+      ],
+      "id": "night-motion"
+    },
+    {
+      "frames": [
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "o1",
+              "xywh": [
+                0.275,
+                0.210938,
+                0.45,
+                0.576562
+              ]
+            }
+          ],
+          "file": "sequences/occlusion-grow_0.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "o1",
+              "xywh": [
+                0.275,
+                0.210938,
+                0.45,
+                0.576562
+              ]
+            }
+          ],
+          "file": "sequences/occlusion-grow_1.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "o1",
+              "xywh": [
+                0.275,
+                0.210938,
+                0.45,
+                0.576562
+              ]
+            }
+          ],
+          "file": "sequences/occlusion-grow_2.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "o1",
+              "xywh": [
+                0.275,
+                0.210938,
+                0.45,
+                0.576562
+              ]
+            }
+          ],
+          "file": "sequences/occlusion-grow_3.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "o1",
+              "xywh": [
+                0.275,
+                0.210938,
+                0.45,
+                0.576562
+              ]
+            }
+          ],
+          "file": "sequences/occlusion-grow_4.png"
+        },
+        {
+          "boxes": [
+            {
+              "label": "person",
+              "track": "o1",
+              "xywh": [
+                0.275,
+                0.210938,
+                0.45,
+                0.576562
+              ]
+            }
+          ],
+          "file": "sequences/occlusion-grow_5.png"
+        }
+      ],
+      "id": "occlusion-grow"
+    }
+  ]
+}
