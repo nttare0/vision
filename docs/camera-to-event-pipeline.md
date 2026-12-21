@@ -12,32 +12,32 @@ Companion to [`architecture.md`](architecture.md) (package & job view) and
 
 | # | Stage | Module | Notes |
 |---|---|---|---|
-| 1 | Submit | `POST /api/v1/analysis-jobs` → `vision_api/app.py:475` → `AnalysisWorker.submit` (`vision_core/worker.py:261`) | Returns `202` + job id; `Idempotency-Key` header supported |
-| 2 | Claim & execute | `worker_loop` (`vision_api/runtime.py:230`) → `run_once` → `_execute` (`worker.py:302`) | Periodic stale-job recovery (`recover_stale`) and retention sweeps |
-| 3 | Detect | image → `_run_detection` (`worker.py:341`); video → `_run_video_detection` (`worker.py:385`) | Video: bounded FFmpeg sampling (`_sample_video_bytes`, `worker.py:451`), frames analyzed strictly sequentially, best frame annotated (`_store_annotation`, `worker.py:475`) |
-| 4 | Track | `DetectionPipeline` (`vision_detect/pipeline.py:19`) + `ByteTracker` (`vision_detect/tracker.py`) | One pipeline **per video job** via `detector_factory` (`runtime.py`, used at `worker.py:405`); image jobs share a **tracker-less** base pipeline (V-02) |
+| 1 | Submit | `POST /api/v1/analysis-jobs` → `vision_api/app.py:559` → `AnalysisWorker.submit` (`vision_core/worker.py:273`) | Returns `202` + job id; `Idempotency-Key` header supported |
+| 2 | Claim & execute | `worker_loop` (`vision_api/runtime.py:291`) → `run_once` → `_execute` (`worker.py:314`) | Periodic stale-job recovery (`recover_stale`) and retention sweeps |
+| 3 | Detect | image → `_run_detection` (`worker.py:353`); video → `_run_video_detection` (`worker.py:397`) | Video: bounded FFmpeg sampling (`_sample_video_bytes`, `worker.py:463`), frames analyzed strictly sequentially, best frame annotated (`_store_annotation`, `worker.py:487`) |
+| 4 | Track | `DetectionPipeline` (`vision_detect/pipeline.py:16`) + `ByteTracker` (`vision_detect/tracker.py`) | One pipeline **per video job** via `detector_factory` (`runtime.py`, used at `worker.py:417`); image jobs share a **tracker-less** base pipeline (V-02) |
 | 5 | Normalize → event | `event_from_result` (`worker.py:46`) | `event_id = request_id` (replay overwrites, never duplicates); detections ride along; detector counts become `count.<label>` metrics; `asset_refs` = request media + annotated frame |
-| 6 | Persist | `EventRepository` (`storage/repository.py:32`) → SQLite (`storage/sqlite.py`); jobs in `JobStore` (`repository.py:47`) | Job states `QUEUED → RUNNING → SUCCEEDED \| FAILED \| CANCELLED`, retry with dead-letter |
-| 7 | Read back | `GET /api/v1/events` (`app.py:541`), `GET /api/v1/events/{id}` (`app.py:572`), `GET /api/v1/audit` (`app.py:579`) | Events queried by source/domain/time |
-| 8 | Evidence | `POST /api/v1/media` (`app.py:608`) → `asset://` references | No raw bytes ever stored in events or rows |
+| 6 | Persist | `EventRepository` (`storage/repository.py:41`) → SQLite (`storage/sqlite.py`); jobs in `JobStore` (`repository.py:60`) | Job states `QUEUED → RUNNING → SUCCEEDED \| FAILED \| CANCELLED`, retry with dead-letter |
+| 7 | Read back | `GET /api/v1/events` (`app.py:625`), `GET /api/v1/events/{id}` (`app.py:658`), `GET /api/v1/audit` (`app.py:689`) | Events queried by source/domain/time |
+| 8 | Evidence | `POST /api/v1/media` (`app.py:719`) → `asset://` references | No raw bytes ever stored in events or rows |
 
 ### Path B — Home Assistant (request-driven, separate store)
 
 | # | Stage | Module | Notes |
 |---|---|---|---|
-| 1 | Capture | twelve services → `media_handlers.py`: `add_images` (:512), `add_video` (:619), `add_videos` (:942), `add_streams` (:982 → `record`, :269), `add_visual_data` (:1002) | Bounded FFmpeg capture of HA camera entities/URLs, keyframe selection |
+| 1 | Capture | twelve services → `media_handlers.py`: `add_images` (:531), `add_video` (:638), `add_videos` (:913), `add_streams` (:953 → `record`, :288), `add_visual_data` (:973) | Bounded FFmpeg capture of HA camera entities/URLs, keyframe selection |
 | 2 | Analyze | `vision_core_bridge.py` core-first; **full legacy fallback on any core error** | LLM describe / ONNX detection |
-| 3 | Create event | `timeline.py:780 create_event` → row in the **integration's own aiosqlite DB** (`timeline.py:230` ff.) → `calendar.py` calendar view | Category/label auto-resolved via LLM when not supplied |
+| 3 | Create event | `timeline.py:781 create_event` → row in the **integration's own aiosqlite DB** (`timeline.py:231` ff.) → `calendar.py` calendar view | Category/label auto-resolved via LLM when not supplied |
 | 4 | Decide "when" | HA automations (user-defined) | There is no in-repo rules engine — the automation decides when a result becomes an event |
 
 ### Path C — RTSP sampling (bounded, stdout only for the CLI role; registered cameras persist)
 
 | # | Stage | Module | Notes |
 |---|---|---|---|
-| 1 | Start | CLI role `python -m vision_api rtsp` → `run_rtsp` (`runtime.py:274`) | Requires `VISION_DETECTION_MODEL` |
-| 2 | Sample | `RTSPSource` (`vision_core/sources/rtsp.py`) spawns FFmpeg, yields `SampledFrame`s (`frames()`, :111) | Transport/reconnect options live here |
+| 1 | Start | CLI role `python -m vision_api rtsp` → `run_rtsp` (`runtime.py:335`) | Requires `VISION_DETECTION_MODEL` |
+| 2 | Sample | `RTSPSource` (`vision_core/sources/rtsp.py`) spawns FFmpeg, yields `SampledFrame`s (`frames()`, :109) | Transport/reconnect options live here |
 | 3 | Track session | `SourceSession` (`sources/session.py:42`) runs frames **strictly sequentially** through one bound pipeline | Tracker state is meaningful within the session; `max_frames` default **60** |
-| 4 | Output | `_emit` (`runtime.py:297`) prints one JSON line per frame to **stdout**, then exits | CLI role only: **no `Event` is written, nothing is stored, no reconnect loop** — registered cameras instead go through `CameraManager`, which persists events (V-04) |
+| 4 | Output | `_emit` (`runtime.py:358`) prints one JSON line per frame to **stdout**, then exits | CLI role only: **no `Event` is written, nothing is stored, no reconnect loop** — registered cameras instead go through `CameraManager`, which persists events (V-04) |
 
 `RTSPSource` has exactly one non-test consumer in this role — plus,
 since **V-03**, the `CameraManager` (`vision_core/cameras.py`), which
@@ -62,7 +62,7 @@ returns them across API restarts.
 `vision_edge/agent.py:31` builds the same canonical event via
 `event_from_result` (identical inputs ⇒ identical `event_id`), holds it in a
 durable outbox, and syncs idempotently with `POST /api/v1/events`
-(`app.py:589`, duplicate-safe).
+(`app.py:700`, duplicate-safe).
 
 ### Flow diagram
 
@@ -71,9 +71,12 @@ Path A   client ──POST /analysis-jobs──► JobStore ──claim──►
                                                           │  DetectionPipeline (+ByteTracker)
                                                           │  event_from_result
            client ◄──GET /events── EventRepository ◄──────┘
+                                       └──webhook_outbox──► delivery loop (V-16a: durable retries)
 
 Path C   CLI ──rtsp role──► RTSPSource ──► SourceSession ──► stdout JSON lines
-                                                    (drops on the floor — never stored)
+                                                    (one-shot — never stored)
+         registered ──/api/v1/cameras──► CameraManager ──► SourceSession ──►
+                                        observation events (V-03/V-04, persisted)
 
 Path B   HA service ──► media_handlers ──► LLM/ONNX ──► automation decides
                 └──► timeline.py ──► integration aiosqlite ──► calendar.py
@@ -104,7 +107,7 @@ Rules that already hold (keep them): deterministic `event_id`, references
 never raw bytes, metrics numeric-only, sequential per-session frame
 processing, LLM-free deterministic detection path.
 
-## 3. Missing links (verified against `55d6e09`)
+## 3. Missing links (verified against `281a02c`)
 
 | ID | Gap | Evidence | Blueprint |
 |---|---|---|---|
@@ -112,7 +115,7 @@ processing, LLM-free deterministic detection path.
 | **M2** | ~~No camera registry or lifecycle~~ **✅ fixed (V-03)**: `CameraConfig` contract + `CameraRepository` (SQLite) + `CameraManager` (start/stop/restart-on-update/health) + `/api/v1/cameras` CRUD & lifecycle routes | `vision_contracts/cameras.py`, `vision_core/cameras.py`, `vision_api/cameras.py`; tests: `test_camera_lifecycle.py` (14 cases) | **V-03** ✓ |
 | **M3** | ~~No rules engine~~ **✅ fixed (V-06)**: `RuleEngine` (`vision_core/rules.py`) evaluates configured `RuleConfig`s per frame against the session's detections — `Region` zones (entry/exit) and `CountingLine` geometry (crossing direction), cooldowns, deterministic ids — persisted as canonical events; `/api/v1/rules` CRUD reloads the live engine | `vision_contracts/rules.py`, `vision_core/rules.py`, `vision_api/rules.py`; tests: `test_camera_rules.py` (19 cases) | **V-06 + V-14** ✓ |
 | **M4** | ~~Tracker state leaked across image jobs~~ **✅ fixed (V-02)**: the worker's shared base pipeline is now built **without** a `ByteTracker`, so independent image jobs can never inherit track state; video jobs keep a fresh tracked pipeline per job via `detector_factory` | fixed in `build_worker_from_env` (`vision_api/runtime.py`); guarded by `test_image_base_pipeline_is_trackerless_and_factory_is_fresh` and `test_image_jobs_run_stateless_without_tracker_state` | **V-02** ✓ |
-| **M5** | ~~Two disjoint event stores~~ **✅ fixed (V-10)**: one-way sync bridge — every HA timeline insert is forwarded to the headless `EventRepository` through the idempotent `POST /api/v1/events` (`uid` as `event_id`); optional `headless_url`/`headless_token` in Settings, off by default | `timeline.py:_insert_event` → `headless_sync.py` → `POST /api/v1/events` | **V-10** ✓ |
+| **M5** | ~~Two disjoint event stores~~ **✅ fixed (V-10)**: one-way sync bridge — every HA timeline insert is forwarded to the headless `EventRepository` through the idempotent `POST /api/v1/events` (`uid` as `event_id`); optional `headless_url`/`headless_token` in Settings, off by default; **delivery is durable since V-16b** — each push is written to a restart-safe `sync_outbox` first, retried with backoff, resumed on HA restart, dead-lettered past the cap, and surfaced by the `llmvision.sync_status` service | `timeline.py:_insert_event` → `headless_sync.py` (`schedule_sync` → outbox) → `POST /api/v1/events` | **V-10** ✓ **V-16b** ✓ |
 | **M6** | ~~No end-to-end test~~ **✅ fixed (V-05)**: `tests/test_e2e_camera_to_event.py` proves frame upload → detect job → worker → persisted event with evidence → **restart** → retrieval, through the real composition root | new e2e test (2 cases: full flow + replay-no-duplicate) | V-05 ✓ |
 | **M7** | ~~Two parallel FFmpeg sampling implementations~~ **✅ fixed (V-09)**: one command builder (`image2pipe_command` + `keyframe_image2pipe_command` in `vision_core/media/ffmpeg.py`) serves clip sampling, `RTSPSource` and the HA integration's `add_video` (via the vendored copy); HA's private JPEG scanner replaced by the shared `JpegSplitter` | golden argv tests in `test_ffmpeg_commands.py` pin all three shapes; source-identity check proves no private copies remain | **V-09** ✓ |
 
@@ -192,6 +195,10 @@ processing, LLM-free deterministic detection path.
   `build_event_payload` golden-tested + contract-validated, ~5s bounded,
   failures never touch the timeline write; `key_frame` dropped —
   HA-local media). Headless side: zero code changes. Closes M5.
+  **V-16b** made the bridge loss-proof: inserts are queued in a
+  restart-safe outbox on the HA side and retried until delivered or
+  dead-lettered (`llmvision.sync_status` reports the state); updates
+  and deletes stay HA-local by design (one-way bridge).
 
 ## 5. What not to change
 
@@ -199,3 +206,15 @@ processing, LLM-free deterministic detection path.
 - Sequential frame processing inside a session (tracker correctness).
 - No new infrastructure — SQLite stays the default store; no brokers.
 - The deterministic detection → event path stays LLM-free (Path A steps 3–5).
+
+
+## 6. Release status
+
+Only `v1.8.0` is tagged. Everything after it (V-02…V-17, the
+durable outboxes, and this document) ships on `main` behind CI —
+**tags resume only after real-deployment acceptance** (audit release
+gate: Docker inference, credential redaction, event integrity,
+multi-object rule tests, and one real-camera report with model
+checksum, camera FPS, host hardware, latency and memory; checklist D
+in the audit). See [`evaluation.md`](evaluation.md) for what the
+synthetic evaluation does and does not prove.
