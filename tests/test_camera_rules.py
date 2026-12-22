@@ -536,6 +536,24 @@ class TestPerTrackAnalytics:
         assert len(crossed) == 1
         assert ":t1:" in crossed[0].event_id
 
+    async def test_two_new_tracks_entering_same_frame_emit_separately(
+        self, tmp_path
+    ):
+        """Per-track keys: two NEW tracks entering one region in the SAME
+        frame each produce their own event (no cross-track suppression)."""
+        region = Region(x=0.1, y=0.1, width=0.3, height=0.3)
+        engine = _engine(tmp_path, [_zone_rule(region=region)])
+        events = await engine.evaluate(
+            _frame(),
+            [_det(cx=0.2, cy=0.2, track="1"), _det(cx=0.25, cy=0.25, track="2")],
+            now=T0,
+        )
+        assert [e.event_type for e in events] == ["zone_entry", "zone_entry"]
+        ids = [e.event_id for e in events]
+        assert len(set(ids)) == 2, "both entries must be delivered with unique ids"
+        assert any(":t1:" in i for i in ids)
+        assert any(":t2:" in i for i in ids)
+
     async def test_mixed_tracked_and_untracked_frame(self, tmp_path):
         """Tracked objects get per-track handling; id-less detections
         keep the aggregate fallback — in the same frame."""
