@@ -7,12 +7,14 @@ ground truth agree.
 
 Detection: per-class average precision (all-point interpolation, VOC
 style) at IoU 0.5 and averaged over IoU 0.50:0.95, plus operating-point
-precision/recall. Tracking: ID switches, MOTA and IDF1 (Hungarian ID
-matching via scipy) over frame-aligned sequences.
+precision/recall. Tracking: ID switches, MOTA, IDF1 (Hungarian ID
+matching via scipy) and HOTA (Luiten et al., IJCV 2021 — DetA/AssA/LocA
+averaged over IoU thresholds) over frame-aligned sequences.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -233,6 +235,11 @@ class TrackingReport:
     idfn: float = 0.0
     frames: int = 0
     gt_tracks: int = 0
+    # HOTA (alpha-means; see evaluate_tracking)
+    hota: float = 0.0
+    hota_det_a: float = 0.0
+    hota_ass_a: float = 0.0
+    hota_loca: float = 0.0
 
     def as_dict(self) -> dict:
         return {
@@ -247,6 +254,10 @@ class TrackingReport:
             "idfn": self.idfn,
             "frames": self.frames,
             "gt_tracks": self.gt_tracks,
+            "hota": round(self.hota, 6),
+            "hota_det_a": round(self.hota_det_a, 6),
+            "hota_ass_a": round(self.hota_ass_a, 6),
+            "hota_loca": round(self.hota_loca, 6),
         }
 
 
@@ -255,14 +266,23 @@ def evaluate_tracking(
     pred_frames: list[list[TrackEntry]],
     *,
     iou_threshold: float = 0.5,
+    alpha_step: float = 0.05,
 ) -> TrackingReport:
-    """Frame-aligned tracking metrics: ID switches, MOTA, IDF1.
+    """Frame-aligned tracking metrics: ID switches, MOTA, IDF1, HOTA.
 
     ``gt_frames[i]`` / ``pred_frames[i]`` list ``(box, label, track_id)``
     for frame ``i``. MOTA follows the standard
     ``1 - (FN + FP + IDSW) / GT``; IDF1 uses optimal (Hungarian)
     ground-truth↔prediction ID pairing over per-pair match counts
     (detection-count ID measures — zero-overlap FPs cost IDFP).
+
+    HOTA (Luiten et al., IJCV 2021): for each alpha in
+    ``alpha_step, 2*alpha_step, …`` the boxes are re-matched at
+    ``IoU >= alpha`` and ``sqrt(DetA * AssA)`` is averaged over the
+    alphas. Per-match association is the correspondence Jaccard
+    ``C / (|gt track| + |pred track| - C)``. ``hota_det_a``,
+    ``hota_ass_a`` and ``hota_loca`` (mean IoU of alpha-matches) are
+    the corresponding alpha-means.
     """
     if len(gt_frames) != len(pred_frames):
         raise ValueError("gt and predictions must have the same frame count")
@@ -328,4 +348,63 @@ def evaluate_tracking(
         if gt_total
         else 0.0
     )
+
+    # HOTA: re-match at every alpha in (0, 1) with step alpha_step,
+    # then average sqrt(DetA * AssA) (plus DetA/AssA/LocA means).
+    alphas = [
+        round(alpha_step * i, 2) for i in range(1, round(1.0 / alpha_step))
+    ]
+    gt_sizes: dict[str, int] = {}
+    pred_sizes: dict[str, int] = {}
+    for frame in gt_frames:
+        for _b, _l, tid in frame:
+            gt_sizes[tid] = gt_sizes.get(tid, 0) + 1
+    for frame in pred_frames:
+        for _b, _l, tid in frame:
+            pred_sizes[tid] = pred_sizes.get(tid, 0) + 1
+
+    det_means: list[float] = []
+    ass_means: list[float] = []
+    hota_means: list[float] = []
+    loca_means: list[float] = []
+    for alpha in alphas:
+        tp_a = fp_a = fn_a = 0
+        pair_counts: dict[tuple[str, str], int] = {}
+        iou_sum = 0.0
+        for gt_frame, pred_frame in zip(gt_frames, pred_frames):
+            pairs, un_pred, un_gt = match_boxes(
+                [(b, lbl, 1.0) for b, lbl, _t in pred_frame],
+                [(b, lbl) for b, lbl, _t in gt_frame],
+                alpha,
+            )
+            tp_a += len(pairs)
+            fp_a += len(un_pred)
+            fn_a += len(un_gt)
+            for pi, gi in pairs:
+                pbox, _pl, ptid = pred_frame[pi]
+                gbox, _gl, gtid = gt_frame[gi]
+                key = (gtid, ptid)
+                pair_counts[key] = pair_counts.get(key, 0) + 1
+                iou_sum += iou_xywh(pbox, gbox)
+        det_a = tp_a / (tp_a + fp_a + fn_a) if (tp_a + fp_a + fn_a) else 0.0
+        if tp_a:
+            ass_a = 0.0
+            for (gtid, ptid), count in pair_counts.items():
+                union = gt_sizes[gtid] + pred_sizes[ptid] - count
+                ass_a += (count / union if union else 0.0) * count
+            ass_a /= tp_a
+            loca = iou_sum / tp_a
+        else:
+            ass_a = 0.0
+            loca = 0.0
+        det_means.append(det_a)
+        ass_means.append(ass_a)
+        hota_means.append(math.sqrt(det_a * ass_a))
+        loca_means.append(loca)
+
+    if hota_means:
+        report.hota = sum(hota_means) / len(hota_means)
+        report.hota_det_a = sum(det_means) / len(det_means)
+        report.hota_ass_a = sum(ass_means) / len(ass_means)
+        report.hota_loca = sum(loca_means) / len(loca_means)
     return report
