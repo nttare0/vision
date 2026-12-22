@@ -1,35 +1,42 @@
 # Model files, cards, and evaluation reports
 
-This directory documents every detector used or referenced by
-`vision_detect`, how to acquire it, and what measured (not claimed)
-numbers exist for it.
+This directory documents the detector `vision_detect` runs, how to
+(regenerably) obtain it, and where the measured numbers live.
 
 | File | What |
 |------|------|
-| [`yolov8n.md`](yolov8n.md) | Model card for the real YOLOv8n ONNX (provenance, checksum, shapes, class map, measured results, limitations) |
+| [`tiny-trained.md`](tiny-trained.md) | Model card for the pinned production detector `models/tiny-trained.onnx` (provenance, sha256, interface, train/verify commands) |
 | [`toy-fixtures.md`](toy-fixtures.md) | The tiny synthetic ONNX fixtures used by unit tests — plumbing only, **never** accuracy evidence |
-| [`eval-yolov8n-labelled-v1.json`](eval-yolov8n-labelled-v1.json) | Machine-readable benchmark report: model sha256, dataset tree hash, hardware/software environment, accuracy, tracking, latency/CPU/RSS |
+
+Accuracy numbers are **not** stored here: they live in
+[`../evaluation.md`](../evaluation.md) (human-readable, pinned) and
+[`../evaluation-report.json`](../evaluation-report.json) (machine-readable).
+
+> Historical note: an earlier card for YOLOv8n (AGPL, never bundled)
+> and its v1-set report were removed — the weights are not acquirable
+> on the allowed hosts and the model was never the pinned production
+> detector. Everything they claimed is superseded by the files above.
 
 ## Standing rules
 
-1. **Weights are never bundled.** Each card gives an acquisition
-   command plus a sha256 to verify with `--verify-sha256`. CI and the
-   default image ship without weights; tests that need a real model
-   skip when it is absent.
+1. **Weights are never bundled.** The card gives the training command
+   plus a sha256 to verify with `--verify-sha256`. CI and the default
+   image ship without weights; tests that need the real model skip
+   when it is absent.
 2. **Every number cites its report.** Accuracy/latency claims must
-   come from a committed `eval-*.json` (model + dataset + environment
-   pinned inside). Toy-fixture tests prove code paths, not accuracy.
-3. **Reproduce an report:**
+   come from a committed `eval`/report JSON (model + dataset +
+   environment pinned inside). Toy-fixture tests prove code paths,
+   not accuracy.
+3. **Reproduce a report:**
 
    ```bash
-   # 1. acquire weights (see the model card) into models/
-   python scripts/build_labelled_set.py            # materialize dataset
+   # 1. train the weights (see the model card) into models/
+   python scripts/build_labelled_set_v2.py --check
    PYTHONPATH=packages/vision-detect/src python -m vision_detect.evaluate \
-       --model models/yolov8n.onnx \
-       --dataset datasets/labelled-v1/annotations.json \
+       --model models/tiny-trained.onnx \
+       --dataset datasets/labelled-v2 \
+       --labels person,cat,horse,cup \
+       --conf 0.7 --split eval \
        --verify-sha256 <sha256-from-card> \
-       --report /tmp/repro.json --benchmark-iterations 30
+       --report /tmp/report.json
    ```
-
-   Dataset images are regenerable (`build_labelled_set.py --check`
-   proves no drift); the annotations and SOURCES.md are committed.

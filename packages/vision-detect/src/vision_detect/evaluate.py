@@ -1,7 +1,8 @@
 """Repeatable accuracy + latency evaluation on a labelled dataset (step 5).
 
-    python -m vision_detect.evaluate --model models/yolov8n.onnx \
-        --dataset datasets/labelled-v1/annotations.json \
+    python -m vision_detect.evaluate --model models/tiny-trained.onnx \
+        --labels person,cat,horse,cup \
+        --dataset datasets/labelled-v2 \
         [--verify-sha256 <hex>] [--report report.json] [--min-map50 0.0]
 
 Produces a benchmark report with model/version/hardware/dataset

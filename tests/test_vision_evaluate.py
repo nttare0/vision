@@ -16,7 +16,8 @@ from vision_detect.evaluate import _gate, evaluate, load_dataset, main
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TOY = REPO_ROOT / "tests" / "fixtures" / "toy_yolo.onnx"
-REAL_MODEL = REPO_ROOT / "models" / "yolov8n.onnx"
+REAL_MODEL = REPO_ROOT / "models" / "tiny-trained.onnx"
+REAL_MODEL_LABELS = ["person", "cat", "horse", "cup"]
 
 
 def _png(path: Path, size=(64, 64), color=(10, 20, 30)) -> Path:
@@ -233,11 +234,13 @@ class TestCli:
 class TestRealModelPlumbing:
     def test_real_model_full_report(self, tmp_path):
         if not REAL_MODEL.is_file():
-            pytest.skip("real yolov8n.onnx not acquired (see docs/models/)")
+            pytest.skip("real model not trained (see docs/models/tiny-trained.md)")
         path = _dataset(
             tmp_path, boxes=[[{"xywh": [0.2, 0.2, 0.6, 0.6], "label": "person"}]]
         )
-        report = evaluate(REAL_MODEL, path, benchmark_iterations=5)
+        report = evaluate(
+            REAL_MODEL, path, labels=REAL_MODEL_LABELS, benchmark_iterations=5
+        )
         acc = report["accuracy"]
         assert acc["per_class"]["person"]["support"] == 1
         assert 0.0 <= acc["map50"] <= 1.0

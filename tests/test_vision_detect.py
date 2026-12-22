@@ -488,24 +488,33 @@ class TestYoloPixelSpaceBoxes:
         out = decode_yolo(pred, conf_threshold=0.35, iou_threshold=0.45)
         assert out[0].cx == pytest.approx(0.5)
 
-    def test_real_yolov8n_detects_with_sane_boxes(self):
-        model = Path(__file__).resolve().parents[1] / "models" / "yolov8n.onnx"
+    def test_real_model_detects_with_sane_boxes(self):
+        model = Path(__file__).resolve().parents[1] / "models" / "tiny-trained.onnx"
         if not model.exists():
-            pytest.skip("real yolov8n.onnx not acquired (see docs/models/)")
+            pytest.skip("real model not trained (see docs/models/tiny-trained.md)")
         try:
             import onnxruntime  # noqa: F401
         except ImportError:
             pytest.skip("onnxruntime not installed")
-        from vision_detect.labels import COCO_LABELS
+        import sys
 
-        detector = OnnxDetector(model, layout="yolo", labels=COCO_LABELS)
-        import skimage.data as data
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+        import build_labelled_set_v2 as builder
 
-        image = Image.fromarray(data.astronaut())
-        dets = detector.detect(image, frame_id="astro")
-        people = [d for d in dets if d.label == "person" and d.confidence >= 0.5]
-        assert people, "yolov8n must find the astronaut at conf>=0.5"
-        for d in people:
-            assert 0.0 <= d.bbox.x < 1.0
-            assert d.bbox.width > 0.05  # not degenerate
-            assert d.bbox.height > 0.05
+        detector = OnnxDetector(
+            model,
+            layout="yolo",
+            labels=list(builder.CLASSES),
+            conf_threshold=0.25,
+        )
+        total = 0
+        for scene in builder.EVAL_SCENES:
+            image, _boxes = builder.render_image(scene, "day")
+            dets = detector.detect(image, frame_id=f"eval{scene}")
+            for d in dets:
+                assert 0.0 <= d.bbox.x < 1.0
+                assert d.bbox.width > 0.05  # not degenerate
+                assert d.bbox.height > 0.05
+                assert d.label in builder.CLASSES
+            total += len(dets)
+        assert total >= 1, "trained model must detect objects in eval scenes"

@@ -19,8 +19,9 @@ They exist so unit tests exercise letterbox → decode → NMS →
    hand-computed assertions (`tests/test_vision_detect.py`,
    `tests/test_vision_metrics.py`, `tests/test_vision_evaluate.py`) —
    that proves code correctness, not model quality.
-2. Real-model tests skip automatically when `models/yolov8n.onnx` is
-   absent (CI has no weights by design).
+2. Real-model tests skip automatically when `models/tiny-trained.onnx`
+   is absent (CI has no weights by design; the card explains how to
+   train them).
 3. Any change to fixture geometry must update the hand-computed
    expectations in the same PR — do not "fix" tests to match output
    without re-deriving the numbers.

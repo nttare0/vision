@@ -59,10 +59,11 @@ The 59 skips are deliberate, by group:
   a live HA instance (`.instance` / `.token` files).
 - **3 FFmpeg sampling tests** (`tests/test_ffmpeg_sampling.py`) — the
   sandbox has no `ffmpeg` binary; they run wherever FFmpeg is installed.
-- **2 real-yolov8n tests** (`tests/test_vision_detect.py`,
-  `tests/test_vision_evaluate.py`) — the official weights were never
-  acquired (unreachable on allowed hosts); evaluation is covered by the
-  pinned trained model instead.
+- **2 real-model tests** (`tests/test_vision_detect.py`,
+  `tests/test_vision_evaluate.py`) — need `models/tiny-trained.onnx`,
+  which is gitignored by design (train it per
+  `docs/models/tiny-trained.md`; CI ships no weights). Evaluation
+  numbers come from the pinned report, not from CI.
 
 ## 4. Exact commands
 
@@ -74,7 +75,8 @@ scripts/sync_vendor.py                      # no-op unless vendor changed
 /tmp/v02/bin/python -m pytest -c pytest.ini -p no:nose -q   # 1203 passed / 59 skipped
 ruff check .
 mypy                                        # or the repo's configured invocation
-grep -rE "Co-authored-by:|Generated with" $(git ls-files | grep -v pdf) || true   # expect 0
+# (exclude this checklist — it quotes the pattern itself)
+grep -rE "Co-authored-by:|Generated with" $(git ls-files | grep -v -e pdf -e release-checklist.md) || true   # expect 0
 ```
 
 CI equivalent: `.github/workflows/tests.yml` (Tests + Validate must be
