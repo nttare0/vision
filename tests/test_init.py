@@ -261,6 +261,82 @@ class TestEntryLifecycle:
         assert ok is True
 
     @pytest.mark.anyio
+    async def test_async_setup_entry_resumes_headless_sync(self, tmp_path):
+        """V-16b wiring: a Settings entry with headless sync configured
+        starts the outbox retry worker; without config no worker exists."""
+        from custom_components.llmvision.headless_sync import _RUNTIME, shutdown_sync
+
+        hass = _make_hass()
+        hass.config.path = lambda *parts: str(tmp_path.joinpath(*parts))
+        entry = Mock()
+        entry.entry_id = "settings"
+        entry.title = "Settings"
+        entry.data = {
+            "provider": "Settings",
+            "retention_time": 7,
+            "headless_url": "http://h:8080",
+            "headless_token": "tok",
+        }
+        timeline_instance = Mock()
+        timeline_instance._cleanup = AsyncMock()
+        key = (id(hass), "http://h:8080")
+        try:
+            with (
+                patch(
+                    "custom_components.llmvision.Timeline",
+                    return_value=timeline_instance,
+                ),
+                patch("custom_components.llmvision.plates.async_track_time_interval"),
+            ):
+                ok = await async_setup_entry(hass, entry)
+            assert ok is True
+            assert key in _RUNTIME, "resume_sync must create the outbox runtime"
+            worker = _RUNTIME[key]["worker"]
+            assert worker is not None and not worker.done()
+        finally:
+            await shutdown_sync(hass, "http://h:8080")
+        assert key not in _RUNTIME
+
+        # Without headless config nothing is started.
+        hass2 = _make_hass()
+        entry2 = Mock()
+        entry2.entry_id = "settings2"
+        entry2.title = "Settings"
+        entry2.data = {"provider": "Settings", "retention_time": 7}
+        timeline2 = Mock()
+        timeline2._cleanup = AsyncMock()
+        with (
+            patch("custom_components.llmvision.Timeline", return_value=timeline2),
+            patch("custom_components.llmvision.plates.async_track_time_interval"),
+        ):
+            assert await async_setup_entry(hass2, entry2) is True
+        assert not [k for k in _RUNTIME if k[0] == id(hass2)]
+
+    @pytest.mark.anyio
+    async def test_async_unload_entry_stops_headless_sync_worker(self, tmp_path):
+        """V-16b wiring: unloading the Settings entry cancels the outbox
+        retry worker instead of leaking it past unload."""
+        from custom_components.llmvision.headless_sync import _RUNTIME, resume_sync
+
+        hass = _make_hass()
+        hass.config.path = lambda *parts: str(tmp_path.joinpath(*parts))
+        entry = Mock()
+        entry.entry_id = "settings"
+        entry.data = {
+            "provider": "Settings",
+            "retention_time": 7,
+            "headless_url": "http://h:8080",
+            "headless_token": "tok",
+        }
+        resume_sync(hass, "http://h:8080", "tok")
+        key = (id(hass), "http://h:8080")
+        assert key in _RUNTIME, "runtime missing before unload"
+        assert not _RUNTIME[key]["worker"].done()
+        with patch("custom_components.llmvision.voice.unregister_voice_agent"):
+            assert await async_unload_entry(hass, entry) is True
+        assert key not in _RUNTIME, "unload must stop the sync worker"
+
+    @pytest.mark.anyio
     async def test_async_unload_entry_with_and_without_calendar(self):
         hass = _make_hass()
 

@@ -217,4 +217,7 @@ gate: Docker inference, credential redaction, event integrity,
 multi-object rule tests, and one real-camera report with model
 checksum, camera FPS, host hardware, latency and memory; checklist D
 in the audit). See [`evaluation.md`](evaluation.md) for what the
-synthetic evaluation does and does not prove.
+synthetic evaluation does and does not prove. The full gate — every
+checklist item with its test evidence, the CI-proven vs hardware-only
+split, and the real-camera report template — is
+[`release-checklist.md`](release-checklist.md).
