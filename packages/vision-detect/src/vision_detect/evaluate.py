@@ -8,7 +8,7 @@
 Produces a benchmark report with model/version/hardware/dataset
 identity (sha256), detection accuracy (per-class precision, recall,
 AP50, mAP, mAP50-95), tracking metrics for annotated sequences (ID
-switches, MOTA, IDF1) and latency/CPU/peak-RSS. Nothing here claims a
+switches, MOTA, IDF1, HOTA) and latency/CPU/peak-RSS. Nothing here claims a
 model is production-ready — the numbers describe exactly the dataset
 that was fed in.
 
@@ -353,7 +353,8 @@ def main(argv: list[str] | None = None) -> int:
               f"R={m['recall']:.4f} n={m.get('support', '?')}")
     for t in report["tracking"]:
         print(f"tracking[{t['id']}]: IDF1={t['idf1']:.4f} MOTA={t['mota']:.4f} "
-              f"IDSW={t['id_switches']}")
+              f"IDSW={t['id_switches']} HOTA={t['hota']:.4f} "
+              f"(DetA={t['hota_det_a']:.4f} AssA={t['hota_ass_a']:.4f})")
     lat = report["latency"]
     print(f"latency:    mean {lat['mean_ms']:.2f} ms  p95 {lat['p95_ms']:.2f} ms  "
           f"({lat['fps']:.1f} fps), cpu {lat['cpu_ms']:.2f} ms/detect, "

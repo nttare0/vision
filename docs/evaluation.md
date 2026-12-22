@@ -93,6 +93,16 @@ objects are detected. ID switches ≤ 1 show the ByteTracker layer
 itself is stable; the accuracy ceiling is the detector, not the
 tracker.
 
+**HOTA** (Luiten et al., IJCV 2021) is computed by
+`vision_detect.metrics.evaluate_tracking` as the mean over
+α ∈ {0.05 … 0.95} of √(DetA·AssA), with per-match association
+Jaccard and LocA as the mean IoU of α-matches. It is printed by the
+eval CLI and written to `--report` JSON as `hota`, `hota_det_a`,
+`hota_ass_a`, `hota_loca` (hand-computed cases in
+`tests/test_vision_metrics.py::TestHOTA`). The pinned report above
+predates the field and picks it up on the next reproduce run — no
+real-sequence HOTA number is claimed yet.
+
 ## Performance (30 iterations, warm)
 
 | Metric | Value |
@@ -114,8 +124,10 @@ tracker.
   bounds *pipeline* behaviour, not field accuracy. Precision at the
   operating point (0.168) is deliberately reported unvarnished —
   calibrating the detector for precision is future work.
-- **HOTA is not computed** (the harness reports IDF1/MOTA/IDSW);
-  add it before any MOT benchmarking claim.
+- **HOTA is implemented but not yet in the pinned report** (see the
+  tracking section): the formula is tested against hand-computed
+  cases, but no real-sequence HOTA number is claimed until the next
+  reproduce run refreshes `evaluation-report.json`.
 - **`labelled-v1` (five images) is not used for any number above**;
   it remains a smoke set for harness regression only.
 - Dataset GT is exact-by-construction (paste geometry) — no

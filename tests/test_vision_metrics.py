@@ -249,7 +249,81 @@ class TestTrackingMetrics:
         frames = [[self._entry((0, 0, 1, 1), "person", "g1")]]
         d = evaluate_tracking(frames, frames).as_dict()
         assert d["idf1"] == 1.0 and d["mota"] == 1.0
+        assert d["hota"] == 1.0 and d["hota_loca"] == 1.0
         assert set(d) == {
             "idf1", "mota", "id_switches", "tp", "fp", "fn",
             "idtp", "idfp", "idfn", "frames", "gt_tracks",
+            "hota", "hota_det_a", "hota_ass_a", "hota_loca",
         }
+
+
+class TestHOTA:
+    """HOTA (Luiten et al., IJCV 2021) — hand-computed cases.
+
+    Alpha grid = 0.05..0.95 step 0.05 (19 thresholds). Each case is
+    built so every threshold behaves identically, or so an exact
+    binary-representable IoU falls on a known side of the grid.
+    """
+
+    ALPHAS = 19
+
+    @staticmethod
+    def _e(box, label, tid):
+        return (box, label, tid)
+
+    def test_perfect_tracking_is_one(self):
+        gt = [[self._e((0.25, 0.25, 0.5, 0.5), "person", "g1")]]
+        pred = [[self._e((0.25, 0.25, 0.5, 0.5), "person", "p1")]]
+        rep = evaluate_tracking(gt, pred)
+        assert rep.hota == pytest.approx(1.0)
+        assert rep.hota_det_a == pytest.approx(1.0)
+        assert rep.hota_ass_a == pytest.approx(1.0)
+        assert rep.hota_loca == pytest.approx(1.0)
+
+    def test_id_switch_every_frame_costs_association(self):
+        # gt one track over 2 frames; preds use a fresh id each frame:
+        # DetA = 1 (both detected), AssA = C/(|T|+|P|-C) = 1/(2+1-1)
+        # = 0.5 for both matches → HOTA = sqrt(1 * 0.5).
+        box = (0.25, 0.25, 0.5, 0.5)
+        gt = [
+            [self._e(box, "person", "g1")],
+            [self._e(box, "person", "g1")],
+        ]
+        pred = [
+            [self._e(box, "person", "pA")],
+            [self._e(box, "person", "pB")],
+        ]
+        rep = evaluate_tracking(gt, pred)
+        assert rep.hota_det_a == pytest.approx(1.0)
+        assert rep.hota_ass_a == pytest.approx(0.5)
+        assert rep.hota == pytest.approx(0.5**0.5)
+        assert rep.hota_loca == pytest.approx(1.0)
+
+    def test_missing_prediction_frame(self):
+        # f1 has no prediction: DetA = 1/(1+0+1) = 0.5; the single
+        # match has |T| = 2 (the gt track has two dets), |P| = 1,
+        # C = 1 → AssA = 1/2 → HOTA = sqrt(0.5 * 0.5) = 0.5.
+        box = (0.25, 0.25, 0.5, 0.5)
+        gt = [
+            [self._e(box, "person", "g1")],
+            [self._e(box, "person", "g1")],
+        ]
+        pred = [[self._e(box, "person", "p1")], []]
+        rep = evaluate_tracking(gt, pred)
+        assert rep.hota_det_a == pytest.approx(0.5)
+        assert rep.hota_ass_a == pytest.approx(0.5)
+        assert rep.hota == pytest.approx(0.5)
+
+    def test_alpha_grid_splits_on_exact_iou(self):
+        # gt (0.25,0.25,0.5,0.5) vs pred (0.25,0.25,0.25,0.5):
+        # intersection 0.125, union 0.25 → IoU exactly 0.5 (all
+        # operands binary-exact). match_boxes uses IoU >= alpha, so
+        # the match survives alphas 0.05..0.50 (10 of 19) and dies at
+        # 0.55..0.95 (9): DetA = AssA = 10/19, LocA = 5/19.
+        gt = [[self._e((0.25, 0.25, 0.5, 0.5), "person", "g1")]]
+        pred = [[self._e((0.25, 0.25, 0.25, 0.5), "person", "p1")]]
+        rep = evaluate_tracking(gt, pred)
+        assert rep.hota == pytest.approx(10 / self.ALPHAS)
+        assert rep.hota_det_a == pytest.approx(10 / self.ALPHAS)
+        assert rep.hota_ass_a == pytest.approx(10 / self.ALPHAS)
+        assert rep.hota_loca == pytest.approx(5 / self.ALPHAS)
