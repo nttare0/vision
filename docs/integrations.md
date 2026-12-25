@@ -208,6 +208,28 @@ token:
 - **Headless sync** — with `headless_url` + `headless_token` configured,
   HA forwards timeline events to a headless Vision instance, queued
   durably and resumed after a restart.
+- **Bus event `llmvision_event`** — every timeline write (created,
+  edited, deleted) is mirrored onto the HA event bus, so automations
+  react to the write itself instead of polling the calendar. Only
+  durable writes are announced: an insert that failed is never
+  published.
+
+  ```yaml
+  triggers:
+    - trigger: event
+      event_type: llmvision_event
+      event_data:
+        action: created        # created | updated | deleted
+        camera_name: Front Door
+  actions:
+    - action: notify.mobile_app
+      data:
+        message: "{{ trigger.event.data.title }}"
+  ```
+
+  Payload fields: `action`, `uid`, `title`, `description`, `start`,
+  `end` (ISO-8601), `camera_name`, `category`, `label`, and `key_frame`
+  (basename only — never a filesystem path).
 
 ### Bridging HA to MQTT / other buses
 
@@ -219,20 +241,19 @@ of the templates:
 automation:
   - alias: "Vision → MQTT"
     triggers:
-      - trigger: calendar
-        entity_id: calendar.llmvision
-        event: start
+      - trigger: event
+        event_type: llmvision_event
+        event_data:
+          action: created
     actions:
       - action: mqtt.publish
         data:
-          topic: "vision/events"
+          topic: >-
+            vision/{{ trigger.event.data.camera_name
+                      | slugify | default('unknown') }}/events
           qos: 1
           retain: false
-          payload: >-
-            {{ {"summary": trigger.calendar_event.summary,
-                "start": trigger.calendar_event.start,
-                "description": trigger.calendar_event.description}
-               | tojson }}
+          payload: "{{ trigger.event.data | tojson }}"
 ```
 
 The same pattern works for `notify.*`, `rest_command`, Telegram, Matrix —

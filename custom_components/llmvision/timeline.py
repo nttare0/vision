@@ -8,6 +8,7 @@ import json
 import asyncio
 from .const import DOMAIN, CONF_RETENTION_TIME, CONF_TIMELINE_LANGUAGE
 from .headless_sync import schedule_sync
+from .outlets import async_publish_event
 from homeassistant.util import dt as dt_util
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
@@ -843,14 +844,25 @@ class Timeline:
                     label=label,
                 )
                 _LOGGER.info(f"Creating event: {event}")
-                await self._insert_event(event)
+                stored = await self._insert_event(event)
+                if stored:
+                    # HA bus outlet (V-19): automations can react to the
+                    # created event without polling the calendar/REST.
+                    # Only after a durable insert — never announce an
+                    # event that failed to persist.
+                    await async_publish_event(self.hass, event, action="created")
             finally:
                 # Remove from pending once DB insert is done
                 if pending_name:
                     self._pending_key_frames.discard(pending_name)
 
-    async def _insert_event(self, event: Event) -> None:
-        """Inserts a new event into the database"""
+    async def _insert_event(self, event: Event) -> bool:
+        """Inserts a new event into the database; False when the insert failed.
+
+        The boolean exists for the HA bus outlet (V-19): publishing an
+        ``llmvision_event`` for a row that never made it to SQLite would
+        tell automations about an event that does not exist.
+        """
         try:
             async with aiosqlite.connect(self._db_path) as db:
                 _LOGGER.info(f"Inserting event into database: {event}")
@@ -884,6 +896,8 @@ class Timeline:
                     _LOGGER.warning("headless sync scheduling failed", exc_info=True)
         except aiosqlite.Error as e:
             _LOGGER.error(f"Error inserting event into database: {e}")
+            return False
+        return True
 
     async def update_event(
         self,
@@ -937,6 +951,21 @@ class Timeline:
                 )
                 await db.commit()
                 await self.load_events()
+                # HA bus outlet (V-19): same action vocabulary as create.
+                await async_publish_event(
+                    self.hass,
+                    {
+                        "uid": uid,
+                        "title": title,
+                        "start": start,
+                        "end": end,
+                        "description": description,
+                        "key_frame": key_frame,
+                        "camera_name": camera_name,
+                        "label": label,
+                    },
+                    action="updated",
+                )
         except aiosqlite.Error as e:
             _LOGGER.error(f"Error updating event in database: {e}")
 
@@ -976,8 +1005,17 @@ class Timeline:
                 return False
             return True
 
+        # Snapshot the row first: after the DELETE the payload would be
+        # empty, and listeners want the title/camera to prune their caches.
+        removed = await self.get_event(uid)
         success_image = await _delete_image(uid)
         success_event = await _delete_event_from_db(uid)
+        if success_event:
+            # HA bus outlet (V-19): deletions are HA-local, but listeners
+            # must still hear about them so caches/dashboards can prune.
+            await async_publish_event(
+                self.hass, removed or uid, action="deleted"
+            )
         return success_image and success_event
 
     async def _cleanup(self):
