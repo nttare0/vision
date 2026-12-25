@@ -57,6 +57,12 @@ python -m vision_api rtsp --url rtsp://cam/stream --max-frames 60  # RTSP sampli
 | `VISION_DETECTION_INPUT_SIZE` | from model | Override when the model's input shape is dynamic |
 | `VISION_DETECTION_CONF` | `0.35` | Confidence threshold (0..1) |
 | `VISION_MEDIA_MAX_DURATION_SECONDS` | `300` | Duration cap for video uploads (video also requires FFmpeg on PATH) |
+| `VISION_WEBHOOK_URL` | — | One URL, or a comma-separated list — every persisted event is POSTed to each (per-destination outbox rows, retries, dead letters) |
+| `VISION_WEBHOOK_MIN_SEVERITY` | `warning` | Lowest severity that triggers a delivery (`debug`/`info`/`warning`/`critical`) |
+| `VISION_WEBHOOK_TIMEOUT` | `5` | Seconds per delivery attempt |
+| `VISION_WEBHOOK_SECRET` | — | HMAC-SHA256 key for `X-Vision-Signature`; unset = unsigned deliveries |
+| `VISION_WEBHOOK_SECRETS` | — | JSON map `{url: secret}` to sign per destination |
+| `VISION_EVENT_STREAM` | `1` | `0`/`false` disables `GET /api/v1/events/stream` (SSE push) |
 
 **Video path (FFmpeg):** video uploads and the `rtsp` role need
 `ffmpeg` and `ffprobe` on PATH — the Docker images install FFmpeg in
@@ -73,8 +79,16 @@ curl http://localhost:8000/api/v1/health
 ```
 
 - `status: ok | degraded`, per-component results (`events`, `jobs`), queue depth
+- `stream` counters for the live push path (`subscribers`, `published`,
+  `dropped`) — a rising `dropped` means a consumer is too slow and the
+  hub is shedding its oldest frames
 - Unauthenticated on purpose — safe for probes, leaks no configuration
 - Audit trail: `GET /api/v1/audit` (bearer auth, `?action=` filter)
+- Webhook backlog: `GET /api/v1/webhook-outbox` — `pending`/`delivered`/
+  `dead` plus dead-letter rows (destinations credential-redacted)
+- Wiring these into n8n, Node-RED, a warehouse or a broker:
+  [`docs/integrations.md`](integrations.md) (surface matrix, signature
+  verification, topology limits)
 
 ## Backup and restore
 
