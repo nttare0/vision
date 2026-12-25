@@ -110,6 +110,10 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   precision/recall budget instead of a single precision number.
   `docs/evaluation.md` carries both tables and the refreshed HOTA
   numbers (the report is no longer HOTA-free).
+- **`VISION_DETECTION_NMS`** (`per-class` \| `agnostic`) wires the
+  recommended decode into the API/worker detector, defaulting to
+  `per-class`; an unknown value fails at startup instead of silently
+  decoding the wrong way.
 - **`--dataset` accepts the dataset directory**: `evaluate` resolves
   `datasets/labelled-v2` to its `annotations.json` and anchors image
   paths there, so every documented reproduce command actually runs (it

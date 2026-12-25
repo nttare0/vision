@@ -134,6 +134,17 @@ and accepts P 0.20. The report JSON carries the whole table under
 rather than folklore. The reference accuracy rows above stay pinned at
 conf 0.70 for comparability with earlier revisions.
 
+Both choices are deployable without code changes:
+
+```bash
+VISION_DETECTION_NMS=agnostic     # the recommended decode for this model
+VISION_DETECTION_CONF=0.85        # max-F1 operating point (0.35 default)
+```
+
+The runtime defaults (`per-class`, `0.35`) stay conservative because
+they must fit arbitrary user models; a deployment pinning
+`tiny-trained` should set both.
+
 ## Tracking (eval sequences, IDF1 / MOTA / IDSW)
 
 | Sequence | IDF1 | MOTA | IDSW | HOTA | DetA | AssA |
