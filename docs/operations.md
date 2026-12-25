@@ -55,7 +55,8 @@ python -m vision_api rtsp --url rtsp://cam/stream --max-frames 60  # RTSP sampli
 | `VISION_DETECTION_LAYOUT` | `yolo` | Output head: `yolo` \| `detr` (RF-DETR) |
 | `VISION_DETECTION_LABELS` | COCO-80 | Comma-separated class names in model order |
 | `VISION_DETECTION_INPUT_SIZE` | from model | Override when the model's input shape is dynamic |
-| `VISION_DETECTION_CONF` | `0.35` | Confidence threshold (0..1) |
+| `VISION_DETECTION_CONF` | `0.35` | Confidence threshold (0..1); the sweep in `docs/evaluation.md` shows the precision/recall budget per threshold |
+| `VISION_DETECTION_NMS` | `per-class` | `per-class` (YOLO convention) \| `agnostic` — collapse cross-class duplicates; **recommended for the bundled `tiny-trained` model** (P 0.168 → 0.204, recall unchanged) |
 | `VISION_MEDIA_MAX_DURATION_SECONDS` | `300` | Duration cap for video uploads (video also requires FFmpeg on PATH) |
 | `VISION_WEBHOOK_URL` | — | One URL, or a comma-separated list — every persisted event is POSTed to each (per-destination outbox rows, retries, dead letters) |
 | `VISION_WEBHOOK_MIN_SEVERITY` | `warning` | Lowest severity that triggers a delivery (`debug`/`info`/`warning`/`critical`) |

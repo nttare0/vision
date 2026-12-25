@@ -394,6 +394,41 @@ class TestRuntimeWiring:
         assert inner.conf_threshold == 0.4
         assert worker._detector.model_name == "toy_yolo.onnx"
 
+    def test_detection_nms_mode_defaults_to_per_class(self, tmp_path):
+        from vision_api.runtime import build_worker_from_env
+
+        model = Path(REPO_ROOT) / "tests" / "fixtures" / "toy_yolo.onnx"
+        worker = build_worker_from_env(
+            self._env(tmp_path, VISION_DETECTION_MODEL=str(model))
+        )
+        assert worker._detector.detector.nms_class_agnostic is False
+
+    def test_detection_nms_mode_agnostic_reaches_the_detector(self, tmp_path):
+        from vision_api.runtime import build_worker_from_env
+
+        model = Path(REPO_ROOT) / "tests" / "fixtures" / "toy_yolo.onnx"
+        worker = build_worker_from_env(
+            self._env(
+                tmp_path,
+                VISION_DETECTION_MODEL=str(model),
+                VISION_DETECTION_NMS="agnostic",
+            )
+        )
+        assert worker._detector.detector.nms_class_agnostic is True
+
+    def test_detection_nms_mode_typo_fails_at_startup(self, tmp_path):
+        from vision_api.runtime import build_worker_from_env
+
+        model = Path(REPO_ROOT) / "tests" / "fixtures" / "toy_yolo.onnx"
+        with pytest.raises(ValueError, match="VISION_DETECTION_NMS"):
+            build_worker_from_env(
+                self._env(
+                    tmp_path,
+                    VISION_DETECTION_MODEL=str(model),
+                    VISION_DETECTION_NMS="agnostik",
+                )
+            )
+
     def test_detection_model_without_package_fails_clearly(self, tmp_path, monkeypatch):
         import sys
 

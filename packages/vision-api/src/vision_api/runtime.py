@@ -41,6 +41,10 @@ Environment:
 - ``VISION_DETECTION_LABELS``  comma-separated class names
 - ``VISION_DETECTION_INPUT_SIZE``  e.g. ``320`` (from the model if unset)
 - ``VISION_DETECTION_CONF``    confidence threshold (default 0.35)
+- ``VISION_DETECTION_NMS``     ``per-class`` (default) | ``agnostic`` —
+                            agnostic collapses cross-class duplicates from
+                            multi-label heads (recommended for the bundled
+                            ``tiny-trained`` model; see docs/evaluation.md)
 - ``VISION_MEDIA_MAX_DURATION_SECONDS``  video upload duration cap
                             (default 300; video uploads also require
                             FFmpeg on PATH)
@@ -200,6 +204,25 @@ def _build_stores(env: Mapping[str, str]):
     return jobs, events, audit, media
 
 
+def _nms_agnostic(env: Mapping[str, str]) -> bool:
+    """``VISION_DETECTION_NMS`` → class-agnostic NMS flag (V-20).
+
+    ``per-class`` (default) matches every YOLO export's convention.
+    ``agnostic`` keeps only the best label per box, which is what a
+    multi-label head (independent sigmoids, e.g. ``tiny-trained``)
+    needs to avoid counting the same object once per class. A typo
+    raises at startup instead of silently decoding the wrong way.
+    """
+    raw = (env.get("VISION_DETECTION_NMS") or "per-class").strip().lower()
+    if raw in {"per-class", "per_class", "class"}:
+        return False
+    if raw in {"agnostic", "class-agnostic", "class_agnostic"}:
+        return True
+    raise ValueError(
+        f"unknown VISION_DETECTION_NMS {raw!r} (expected per-class|agnostic)"
+    )
+
+
 def _build_detector(env: Mapping[str, str]):
     """Optional ONNX detection pipeline (None unless configured).
 
@@ -226,6 +249,7 @@ def _build_detector(env: Mapping[str, str]):
         labels=labels,
         input_size=int(size_raw) if size_raw else None,
         conf_threshold=float(env.get("VISION_DETECTION_CONF") or 0.35),
+        nms_class_agnostic=_nms_agnostic(env),
     )
     pipeline = DetectionPipeline(detector, tracker=ByteTracker())
     # Startup check (roadmap step 2): open the model now and confirm the
