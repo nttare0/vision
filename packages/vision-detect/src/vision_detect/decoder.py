@@ -44,24 +44,55 @@ def cxcywh_to_xyxy(cx: float, cy: float, w: float, h: float) -> np.ndarray:
     return np.array([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], dtype=np.float64)
 
 
-def nms(detections: list[RawDetection], iou_threshold: float) -> list[RawDetection]:
-    """Class-aware greedy NMS (sorted by score, suppress overlaps)."""
+def _greedy_nms(
+    group: list[RawDetection], iou_threshold: float
+) -> list[RawDetection]:
+    """Greedy suppression inside one group (sorted by score, then pruned)."""
     kept: list[RawDetection] = []
-    by_label: dict[int, list[RawDetection]] = {}
-    for det in detections:
-        by_label.setdefault(det.label_index, []).append(det)
-    for group in by_label.values():
-        group.sort(key=lambda d: d.confidence, reverse=True)
-        while group:
-            best = group.pop(0)
-            kept.append(best)
-            best_box = cxcywh_to_xyxy(best.cx, best.cy, best.width, best.height)
-            group = [
-                d
-                for d in group
-                if iou_xyxy(best_box, cxcywh_to_xyxy(d.cx, d.cy, d.width, d.height))
-                < iou_threshold
-            ]
+    group = sorted(group, key=lambda d: d.confidence, reverse=True)
+    while group:
+        best = group.pop(0)
+        kept.append(best)
+        best_box = cxcywh_to_xyxy(best.cx, best.cy, best.width, best.height)
+        group = [
+            d
+            for d in group
+            if iou_xyxy(best_box, cxcywh_to_xyxy(d.cx, d.cy, d.width, d.height))
+            < iou_threshold
+        ]
+    return kept
+
+
+def nms(
+    detections: list[RawDetection],
+    iou_threshold: float,
+    *,
+    class_agnostic: bool = False,
+) -> list[RawDetection]:
+    """Greedy NMS over box overlap.
+
+    ``class_agnostic=False`` (default) suppresses overlaps **within a
+    class**, the convention every YOLO export assumes: two different
+    labels may legitimately share a box (a person on a bike).
+
+    ``class_agnostic=True`` suppresses across labels and keeps only the
+    highest-scoring label per cluster. That is the right mode for
+    multi-label heads (independent sigmoids per class, like this
+    repo's trained ``tiny-trained`` model): such heads emit the same
+    object once per plausible class, and per-class NMS cannot remove
+    those duplicates because they live in different groups — they show
+    up as false positives and crush micro precision.
+    """
+    if class_agnostic:
+        groups: list[list[RawDetection]] = [list(detections)]
+    else:
+        by_label: dict[int, list[RawDetection]] = {}
+        for det in detections:
+            by_label.setdefault(det.label_index, []).append(det)
+        groups = list(by_label.values())
+    kept: list[RawDetection] = []
+    for group in groups:
+        kept.extend(_greedy_nms(group, iou_threshold))
     kept.sort(key=lambda d: d.confidence, reverse=True)
     return kept
 
@@ -73,6 +104,7 @@ def decode_yolo(
     iou_threshold: float,
     class_names: list[str] | None = None,
     input_size: int | None = None,
+    class_agnostic_nms: bool = False,
 ) -> list[RawDetection]:
     """Decode ``[1, 4+nc, N]`` (or ``[4+nc, N]``) YOLO-style output.
 
@@ -114,7 +146,7 @@ def decode_yolo(
         )
         for i in np.nonzero(keep)[0]
     ]
-    return nms(raw, iou_threshold)
+    return nms(raw, iou_threshold, class_agnostic=class_agnostic_nms)
 
 
 def decode_detr(

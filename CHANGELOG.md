@@ -92,6 +92,28 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Detector decoding (V-20)**: `nms(..., class_agnostic=True)`,
+  `decode_yolo(..., class_agnostic_nms=True)` and
+  `OnnxDetector(..., nms_class_agnostic=True)` — plus
+  `evaluate --nms {per-class,agnostic}` — collapse cross-class
+  duplicates from multi-label heads. Measured on the pinned
+  checkpoint: detections 274 → 226, precision 0.168 → 0.204, recall
+  unchanged, mAP50 0.519 → 0.527. Default stays per-class (YOLO
+  convention); the bundled `tiny-trained` model card recommends
+  agnostic.
+- **Operating-point sweep**: `evaluate --sweep` re-decodes at every
+  confidence threshold in 0.50…0.95 and reports precision/recall/F1
+  per point, tagging the max-F1 point and writing
+  `operating_points` + `recommended` into `--report` JSON. At conf
+  0.85 the model reaches P 0.681 / R 0.464 (F1 0.552) versus
+  P 0.204 / R 0.667 at 0.70 — the report now states a
+  precision/recall budget instead of a single precision number.
+  `docs/evaluation.md` carries both tables and the refreshed HOTA
+  numbers (the report is no longer HOTA-free).
+- **`--dataset` accepts the dataset directory**: `evaluate` resolves
+  `datasets/labelled-v2` to its `annotations.json` and anchors image
+  paths there, so every documented reproduce command actually runs (it
+  previously failed with "dataset image missing: datasets/images/…").
 - The Mistral provider is now selectable in the config flow. Its
   step, provider class, endpoint and default model shipped earlier
   but stayed behind a stale "enable in 1.8.0" TODO after 1.8.0

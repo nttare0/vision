@@ -148,6 +148,35 @@ class TestYoloDecode:
         kept = nms([a, b, c], iou_threshold=0.45)
         assert kept == [a, c]
 
+    def test_class_agnostic_nms_collapses_cross_class_duplicates(self):
+        # A multi-label head emits the same object once per plausible
+        # class. Per-class NMS cannot see the duplicate (different
+        # groups); agnostic NMS keeps only the best label.
+        person = RawDetection(0.5, 0.5, 0.2, 0.2, 0, 0.9)
+        cat = RawDetection(0.5, 0.5, 0.2, 0.2, 1, 0.6)
+        assert nms([person, cat], 0.45) == [person, cat]
+        assert nms([person, cat], 0.45, class_agnostic=True) == [person]
+
+    def test_class_agnostic_keeps_separate_objects(self):
+        left = RawDetection(0.2, 0.5, 0.1, 0.1, 0, 0.9)
+        right = RawDetection(0.8, 0.5, 0.1, 0.1, 1, 0.8)
+        assert nms([left, right], 0.45, class_agnostic=True) == [left, right]
+
+    def test_decode_yolo_agnostic_flag_plumbs_through(self):
+        pred = np.zeros((1, 6, 2), dtype=np.float32)
+        # Two anchors, same box, different best class.
+        pred[0, 0:4, 0] = [0.5, 0.5, 0.2, 0.2]
+        pred[0, 4:6, 0] = [0.9, 0.1]
+        pred[0, 0:4, 1] = [0.5, 0.5, 0.2, 0.2]
+        pred[0, 4:6, 1] = [0.2, 0.7]
+        per_class = decode_yolo(pred, conf_threshold=0.35, iou_threshold=0.45)
+        agnostic = decode_yolo(
+            pred, conf_threshold=0.35, iou_threshold=0.45, class_agnostic_nms=True
+        )
+        assert len(per_class) == 2
+        assert len(agnostic) == 1 and agnostic[0].label_index == 0
+        assert agnostic[0].confidence == pytest.approx(0.9)
+
     def test_iou_disjoint_is_zero(self):
         assert iou_xyxy(np.array([0.0, 0.0, 0.1, 0.1]), np.array([0.5, 0.5, 0.6, 0.6])) == 0.0
 
