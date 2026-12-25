@@ -79,6 +79,17 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   webhooks, SSE, edge sync) with recipes for n8n/Node-RED, an MQTT
   bridge via an HA automation, and the topology limits.
 
+- **HA bus outlet (V-19)**: every timeline write now fires
+  `llmvision_event` on the Home Assistant event bus with `action` =
+  `created` / `updated` / `deleted` and the event's `uid`, title,
+  description, start/end, camera, category, label and key-frame
+  basename (no paths). Automations filter with
+  `event_data: {action: created, camera_name: …}` instead of polling
+  the calendar or REST; deletions publish a snapshot taken before the
+  row is removed, and only durable inserts are announced
+  (`_insert_event` now reports success). Documented with an MQTT
+  bridge example in `docs/integrations.md`.
+
 ### Changed
 
 - The Mistral provider is now selectable in the config flow. Its
