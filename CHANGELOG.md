@@ -62,6 +62,22 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   `plate_export` — for individual removal, full wipe (works even while
   history is disabled) and JSON export. Tests cover expiry, deletion,
   restart recovery and zero retention while disabled.
+- **Integrations (V-18)**: webhook fan-out — `VISION_WEBHOOK_URL`
+  accepts a comma-separated list and every destination keeps its own
+  outbox row, retry schedule and dead-letter status; HMAC-SHA256
+  signing — `VISION_WEBHOOK_SECRET` (or per-destination
+  `VISION_WEBHOOK_SECRETS`) adds `X-Vision-Timestamp` and
+  `X-Vision-Signature: sha256=…` over the exact bytes sent, verified
+  against the raw body by receivers (Python/Node snippets in
+  `docs/integrations.md`); and a live push path —
+  `GET /api/v1/events/stream` streams newly persisted events as
+  Server-Sent Events with `source_id`/`event_type`/`min_severity`
+  filters, bounded per-subscriber queues (drop-oldest, never
+  backpressure the camera path) and `: heartbeat` keep-alives;
+  `VISION_EVENT_STREAM=0` disables it. New `docs/integrations.md`
+  maps every connection surface (HA services/calendar, REST, signed
+  webhooks, SSE, edge sync) with recipes for n8n/Node-RED, an MQTT
+  bridge via an HA automation, and the topology limits.
 
 ### Changed
 

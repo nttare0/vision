@@ -6,6 +6,7 @@ Implements the core of blueprint §8 (API design):
   ``Idempotency-Key`` header (repeat submits return the stored job)
 - ``GET  /api/v1/analysis-jobs/{job_id}`` → job status/result
 - ``GET  /api/v1/events`` → event search with filters and cursor pagination
+- ``GET  /api/v1/events/stream`` → Server-Sent Events push (V-18)
 - ``GET  /api/v1/events/{event_id}`` → single event
 - ``POST /api/v1/events`` → edge sync ingest, idempotent by event ID
 - ``GET  /api/v1/analysis-jobs`` → list jobs (optional status filter)
@@ -22,8 +23,10 @@ Data routes require a bearer token with a sufficient role (RBAC v1:
 rate limiter guards data routes (health probes exempt).
 
 Deliberately deferred (blueprint Phase 4 remainder): tenant isolation,
-OIDC / external identity, per-token quotas, metrics, realtime WebSocket.
-Webhook notifications shipped in V-07 (``VISION_WEBHOOK_URL``).
+OIDC / external identity, per-token quotas, metrics, and a WebSocket
+transport (live push ships as SSE instead). Webhook notifications
+shipped in V-07 (``VISION_WEBHOOK_URL``) and gained per-destination
+fan-out plus HMAC signing in V-18 (``docs/integrations.md``).
 """
 
 from __future__ import annotations
@@ -212,6 +215,9 @@ class HealthResponse(BaseModel):
     status: str  # ok | degraded
     components: dict[str, ComponentHealth]
     queue: dict[str, int] = Field(default_factory=dict)
+    # Live-stream counters (V-18): attached subscribers, published and
+    # dropped frames. Counters only — nothing identifying a consumer.
+    stream: dict[str, int] = Field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- #
@@ -388,6 +394,7 @@ def create_app(
     media_max_total_bytes: int = 512 * 1024 * 1024,
     media_max_duration_seconds: int = 300,
     cameras=None,
+    stream_hub=None,
 ) -> FastAPI:
     """Build the FastAPI application around injected platform components.
 
@@ -440,6 +447,9 @@ def create_app(
     # Webhook outbox delivery loop owner (V-16): tests that skip the
     # lifespan must await notifier.aclose() to stop it.
     app.state.webhook_notifier = notifier
+    # Live event push (V-18): the hub sits between the repository and
+    # ``GET /api/v1/events/stream``; None = push path not configured.
+    app.state.event_stream = stream_hub
 
     if notifier is not None and notifier.outbox is not None:
         from vision_core.cameras import redact_url
@@ -554,7 +564,12 @@ def create_app(
         overall = (
             "ok" if all(c.status == "ok" for c in components.values()) else "degraded"
         )
-        return HealthResponse(status=overall, components=components, queue=queue)
+        return HealthResponse(
+            status=overall,
+            components=components,
+            queue=queue,
+            stream=stream_hub.stats if stream_hub is not None else {},
+        )
 
     @app.post(
         "/api/v1/analysis-jobs",
@@ -654,6 +669,49 @@ def create_app(
             events=[EventView.model_validate(e.model_dump()) for e in page],
             next_cursor=next_cursor,
         )
+
+    if stream_hub is not None:
+        from fastapi.responses import StreamingResponse
+
+        from .stream import event_source
+
+        # Declared BEFORE /events/{event_id} — FastAPI matches routes in
+        # declaration order, and "stream" would otherwise be read as an ID.
+        @app.get("/api/v1/events/stream", tags=["events"])
+        async def stream_events(
+            request: Request,
+            source_id: str | None = None,
+            event_type: str | None = None,
+            min_severity: Severity | None = None,
+            _auth: None = Depends(auth),
+        ) -> StreamingResponse:
+            """Push newly persisted events as Server-Sent Events (V-18).
+
+            Live-only stream (no replay): consumers reconnect with the
+            browser ``EventSource`` retry hint and backfill through
+            ``GET /api/v1/events`` using the ``id:`` of the last frame
+            they saw. Filters (``source_id``, ``event_type``,
+            ``min_severity``) narrow the stream server-side; a stalled
+            consumer drops its oldest frames instead of blocking
+            emission. ``X-Accel-Buffering: no`` keeps nginx from
+            buffering the stream.
+            """
+            generator = event_source(
+                stream_hub,
+                is_disconnected=request.is_disconnected,
+                source_id=source_id,
+                event_type=event_type,
+                min_severity=min_severity.value if min_severity else None,
+            )
+            return StreamingResponse(
+                generator,
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Connection": "keep-alive",
+                    "X-Accel-Buffering": "no",
+                },
+            )
 
     @app.get("/api/v1/events/{event_id}", response_model=EventView, tags=["events"])
     async def get_event(event_id: str, _auth: None = Depends(auth)) -> EventView:
