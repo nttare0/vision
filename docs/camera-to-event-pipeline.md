@@ -221,3 +221,8 @@ synthetic evaluation does and does not prove. The full gate — every
 checklist item with its test evidence, the CI-proven vs hardware-only
 split, and the real-camera report template — is
 [`release-checklist.md`](release-checklist.md).
+
+**Downstream:** events leave the platform through the webhook (signed,
+fan-out, durable outbox), the SSE stream, the REST API, the HA event
+bus (`llmvision_event`) or edge sync — see
+[`integrations.md`](integrations.md) for when to use which.
