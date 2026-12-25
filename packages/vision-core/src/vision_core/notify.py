@@ -12,14 +12,30 @@ pending rows after a process restart. Without an outbox (direct
 construction, tests) the legacy bounded fire-and-forget behavior is
 kept: at most ``max_pending`` in-flight tasks, extras dropped with a
 warning.
+
+Integrations beyond a single receiver:
+
+- **Fan-out** — ``url`` accepts one URL or a sequence. Each event is
+  queued/delivered once per destination (the outbox primary key is
+  ``(event_id, destination)``), so one endpoint being down never
+  delays the others.
+- **Signing** — with ``secret`` (or a per-destination ``secrets``
+  map) every POST carries ``X-Vision-Timestamp`` and
+  ``X-Vision-Signature: sha256=<hex>``, an HMAC-SHA256 over
+  ``f"{timestamp}.".encode() + body`` where ``body`` is the exact
+  bytes sent. Receivers can verify authenticity and reject replays
+  outside their tolerance window; see ``docs/integrations.md``.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import time
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 
 import httpx
@@ -30,7 +46,7 @@ from .storage import EventRepository
 
 logger = logging.getLogger("vision_core.notify")
 
-__all__ = ["NotifyingEventRepository", "WebhookNotifier"]
+__all__ = ["NotifyingEventRepository", "WebhookNotifier", "sign_body"]
 
 # Delivered rows are kept this long for status reporting, then purged.
 _DELIVERED_RETENTION_S = 24 * 3600.0
@@ -43,12 +59,55 @@ _SEVERITY_ORDER = {
 }
 
 
+def sign_body(secret: str, timestamp: int | float, body: bytes) -> str:
+    """Return ``sha256=<hex>`` for a webhook body (V-18).
+
+    The signed message is ``f"{timestamp}.".encode() + body`` — binding
+    the timestamp into the MAC stops a captured request from being
+    replayed outside the receiver's tolerance window. ``body`` must be
+    the exact bytes POSTed, not a re-serialization.
+    """
+    message = f"{int(timestamp)}.".encode() + body
+    digest = hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
+    return f"sha256={digest}"
+
+
+def _normalize_urls(url: str | Sequence[str]) -> tuple[str, ...]:
+    """One or many destinations → deduped, order-preserving tuple."""
+    candidates = [url] if isinstance(url, str) else list(url)
+    urls: list[str] = []
+    for candidate in candidates:
+        cleaned = (candidate or "").strip()
+        if not cleaned:
+            continue
+        if cleaned not in urls:
+            urls.append(cleaned)
+    if not urls:
+        raise ValueError("webhook url is required")
+    return tuple(urls)
+
+
+def _encode_payload(payload: dict) -> bytes:
+    """Compact, ASCII-preserving JSON — the bytes we both send and sign."""
+    return json.dumps(
+        payload, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+
+
+def _redact(url: str) -> str:
+    """URL safe for logs (no userinfo/query secrets); local import breaks
+    an import cycle with the camera session module."""
+    from .cameras import redact_url
+
+    return redact_url(url)
+
+
 class WebhookNotifier:
-    """POSTs events to one webhook URL; severity-gated and bounded."""
+    """POSTs events to one or more webhook URLs; severity-gated, bounded."""
 
     def __init__(
         self,
-        url: str,
+        url: str | Sequence[str],
         *,
         min_severity: str = "warning",
         timeout: float = 5.0,
@@ -60,12 +119,22 @@ class WebhookNotifier:
         backoff_cap: float = 300.0,
         poll_interval: float = 1.0,
         batch: int = 32,
+        secret: str | None = None,
+        secrets: Mapping[str, str] | None = None,
     ) -> None:
-        if not url:
-            raise ValueError("webhook url is required")
         if min_severity not in _SEVERITY_ORDER:
             raise ValueError(f"unknown severity: {min_severity}")
-        self._url = url
+        self._urls = _normalize_urls(url)
+        # Back-compat convenience: the first destination (or the only one).
+        self._url = self._urls[0]
+        # Signing: one shared secret, or per-destination overrides.
+        # A destination without a secret is delivered unsigned.
+        self._secret = (secret or "").strip() or None
+        self._secrets = {
+            (destination or "").strip(): value
+            for destination, value in (secrets or {}).items()
+            if (value or "").strip()
+        }
         self._min = _SEVERITY_ORDER[min_severity]
         self._client = client or httpx.AsyncClient(timeout=timeout)
         self._max_pending = max_pending
@@ -85,6 +154,14 @@ class WebhookNotifier:
     def outbox(self):
         """The durable outbox this notifier writes to (None = legacy mode)."""
         return self._outbox
+
+    @property
+    def urls(self) -> tuple[str, ...]:
+        """The destinations this notifier fans out to (V-18)."""
+        return self._urls
+
+    def _secret_for(self, url: str) -> str | None:
+        return self._secrets.get(url) or self._secret
 
     def should_notify(self, event: Event) -> bool:
         return _SEVERITY_ORDER.get(event.severity.value, 0) >= self._min
@@ -113,14 +190,16 @@ class WebhookNotifier:
         task.add_done_callback(self._pending.discard)
 
     async def _enqueue(self, event: Event) -> None:
-        """Persist the delivery intent first, then wake the loop (V-16)."""
+        """Persist the delivery intent for every destination (V-16/V-18)."""
+        payload = event.model_dump_json()
         try:
-            await self._outbox.enqueue(
-                event_id=event.event_id,
-                destination=self._url,
-                payload=event.model_dump_json(),
-                now=time.time(),
-            )
+            for destination in self._urls:
+                await self._outbox.enqueue(
+                    event_id=event.event_id,
+                    destination=destination,
+                    payload=payload,
+                    now=time.time(),
+                )
         except Exception:  # noqa: BLE001 - emission path must not fail
             logger.warning(
                 "webhook outbox enqueue failed for %s",
@@ -193,18 +272,29 @@ class WebhookNotifier:
         await self._outbox.purge_delivered(time.time() - _DELIVERED_RETENTION_S)
 
     async def send(self, event: Event) -> bool:
-        """One delivery attempt; True on 2xx/409. Never raises."""
-        delivered, label, _transient = await self._post(
-            self._url,
-            event.model_dump(mode="json"),
-            event_type=event.event_type,
-            event_id=event.event_id,
-        )
-        if not delivered:
-            logger.warning(
-                "webhook delivery failed for %s (%s)", event.event_id, label
+        """One delivery attempt to every destination; True when all took it.
+
+        Never raises. Each destination is attempted independently: a
+        failing endpoint does not stop delivery to the others.
+        """
+        payload = event.model_dump(mode="json")
+        results: list[bool] = []
+        for url in self._urls:
+            delivered, label, _transient = await self._post(
+                url,
+                payload,
+                event_type=event.event_type,
+                event_id=event.event_id,
             )
-        return delivered
+            results.append(delivered)
+            if not delivered:
+                logger.warning(
+                    "webhook delivery failed for %s to %s (%s)",
+                    event.event_id,
+                    _redact(url),
+                    label,
+                )
+        return all(results)
 
     async def _post(
         self, url: str, payload: dict, *, event_type: str, event_id: str
@@ -214,15 +304,25 @@ class WebhookNotifier:
         2xx and 409 (receiver already has it) count as delivered;
         429/5xx/network errors are transient (retry with backoff);
         any other 4xx is a permanent rejection → dead-letter.
+
+        The body is serialized once here and sent verbatim, so the
+        ``X-Vision-Signature`` MAC covers exactly the bytes on the wire
+        (V-18). Signing is skipped for destinations without a secret.
         """
+        body = _encode_payload(payload)
+        timestamp = int(time.time())
+        headers = {
+            "Content-Type": "application/json",
+            "X-Vision-Event-Type": event_type,
+            "X-Vision-Event-Id": event_id,
+            "X-Vision-Timestamp": str(timestamp),
+        }
+        secret = self._secret_for(url)
+        if secret:
+            headers["X-Vision-Signature"] = sign_body(secret, timestamp, body)
         try:
             response = await self._client.post(
-                url,
-                json=payload,
-                headers={
-                    "X-Vision-Event-Type": event_type,
-                    "X-Vision-Event-Id": event_id,
-                },
+                url, content=body, headers=headers
             )
         except Exception:  # noqa: BLE001 - best-effort by design
             return False, "error", True

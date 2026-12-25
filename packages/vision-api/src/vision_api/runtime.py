@@ -24,6 +24,14 @@ Environment:
 - ``VISION_TRUST_PROXY``    ``1``/``true`` → rate-limit key from the first
                             ``X-Forwarded-For`` hop (set only behind a
                             reverse proxy you control)
+- ``VISION_WEBHOOK_URL``    one URL, or a comma-separated list to fan out
+                            (each destination gets its own outbox row and
+                            delivery state)
+- ``VISION_WEBHOOK_SECRET`` HMAC-SHA256 secret for ``X-Vision-Signature``
+                            (per-destination override:
+                            ``VISION_WEBHOOK_SECRETS`` JSON map)
+- ``VISION_EVENT_STREAM``   ``0``/``false`` disables the
+                            ``/api/v1/events/stream`` SSE push path
 - ``VISION_WORKER_POLL``    idle poll seconds (default 0.5)
 - ``VISION_WORKER_STALE_AFTER``  seconds before a RUNNING job is treated
                             as crashed and recovered (default 300)
@@ -113,6 +121,49 @@ def _build_engine(env: Mapping[str, str]) -> VisionEngine:
     return VisionEngine(ProviderRouter(adapter), default_model=model)
 
 
+def _webhook_urls(env: Mapping[str, str]) -> list[str]:
+    """``VISION_WEBHOOK_URL`` → one or many destinations (V-18).
+
+    Comma- (or whitespace-) separated lists fan out one POST per
+    destination; each keeps its own outbox row, retries and dead-letter
+    status, so a slow or dead endpoint cannot delay the others.
+    """
+    raw = env.get("VISION_WEBHOOK_URL") or ""
+    parts = raw.replace(",", " ").split()
+    urls: list[str] = []
+    for part in parts:
+        if part and part not in urls:
+            urls.append(part)
+    return urls
+
+
+def _webhook_secrets(env: Mapping[str, str]) -> dict[str, str]:
+    """``VISION_WEBHOOK_SECRETS`` JSON map of destination → HMAC secret.
+
+    Lets one platform sign per receiver (rotate one integration without
+    touching the others). Malformed JSON raises at startup rather than
+    silently delivering unsigned — a receiver that verifies signatures
+    would otherwise reject everything with no clue why.
+    """
+    raw = (env.get("VISION_WEBHOOK_SECRETS") or "").strip()
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:  # pragma: no cover - operator error
+        raise ValueError(
+            "VISION_WEBHOOK_SECRETS must be a JSON object mapping "
+            "webhook URL to secret"
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("VISION_WEBHOOK_SECRETS must be a JSON object")
+    return {
+        str(url): str(secret)
+        for url, secret in parsed.items()
+        if str(secret).strip()
+    }
+
+
 def _build_stores(env: Mapping[str, str]):
     directory = _data_dir(env)
     jobs = SqliteJobStore(directory / "jobs.db")
@@ -122,15 +173,15 @@ def _build_stores(env: Mapping[str, str]):
     # because both build_worker_from_env and build_app_from_env get
     # their repositories from here. Persist-first, then bounded
     # best-effort POST; unset URL = no wrapper, zero overhead.
-    webhook_url = (env.get("VISION_WEBHOOK_URL") or "").strip()
-    if webhook_url:
+    webhook_urls = _webhook_urls(env)
+    if webhook_urls:
         from vision_core.notify import NotifyingEventRepository, WebhookNotifier
         from vision_core.storage import SqliteWebhookOutbox
 
         events = NotifyingEventRepository(
             events,
             WebhookNotifier(
-                webhook_url,
+                webhook_urls,
                 min_severity=(
                     env.get("VISION_WEBHOOK_MIN_SEVERITY") or "warning"
                 ).strip(),
@@ -138,6 +189,10 @@ def _build_stores(env: Mapping[str, str]):
                 # Durable outbox (V-16): retries with backoff,
                 # dead-letter status and restart resume.
                 outbox=SqliteWebhookOutbox(directory / "events.db"),
+                # Signing (V-18): HMAC-SHA256 per destination, so a
+                # receiver can prove the payload came from this platform.
+                secret=(env.get("VISION_WEBHOOK_SECRET") or "").strip() or None,
+                secrets=_webhook_secrets(env),
             ),
         )
     audit = SqliteAuditRepository(directory / "audit.db")
@@ -223,6 +278,22 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
     tokens = parse_tokens(resolved)
     jobs, events, audit, media = _build_stores(resolved)
 
+    # Live event push (V-18): wrap the repository so every persisting
+    # path in this process (camera windows, rule events, edge ingest,
+    # analysis jobs via the worker) also feeds `/api/v1/events/stream`.
+    # Persist-first order is preserved: the hub publishes only after
+    # the inner repository (and the webhook outbox) accepted the event.
+    stream_enabled = (
+        resolved.get("VISION_EVENT_STREAM", "1").strip().lower()
+        not in {"0", "false", "no", "off"}
+    )
+    stream_hub = None
+    if stream_enabled:
+        from .stream import EventStreamHub, StreamingEventRepository
+
+        stream_hub = EventStreamHub()
+        events = StreamingEventRepository(events, stream_hub)
+
     rate_raw = resolved.get("VISION_RATE_LIMIT", "120")
     rate_limit = int(rate_raw) if rate_raw.strip() not in ("", "0") else None
     rate_window = float(resolved.get("VISION_RATE_WINDOW", "60") or 60)
@@ -285,6 +356,7 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
         media_max_total_bytes=media_max_total_bytes,
         media_max_duration_seconds=media_max_duration_seconds,
         cameras=cameras,
+        stream_hub=stream_hub,
     )
 
 

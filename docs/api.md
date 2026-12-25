@@ -7,7 +7,7 @@ running. All routes live under `/api/v1`.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| `GET` | `/api/v1/health` | **none** (probe-safe) | Component status (`events`, `jobs`, `cameras`, `detector`), queue depth, `ok`/`degraded` |
+| `GET` | `/api/v1/health` | **none** (probe-safe) | Component status (`events`, `jobs`, `cameras`, `detector`), queue depth, stream counters (`subscribers`/`published`/`dropped`), `ok`/`degraded` |
 | `POST` | `/api/v1/analysis-jobs` | bearer | Submit an analysis job → `202` + job id |
 | `GET` | `/api/v1/analysis-jobs` | bearer | List jobs (filter: `status`, cursor pagination) |
 | `GET` | `/api/v1/analysis-jobs/{job_id}` | bearer | Job state; on success `event_id` points at the result event |
@@ -15,6 +15,7 @@ running. All routes live under `/api/v1`.
 | `GET` | `/api/v1/media?uri=…` | bearer | Fetch a stored asset (original upload or derived, e.g. annotated frame) |
 | `POST` | `/api/v1/events` | bearer | Ingest an event → `202`; **idempotent on `event_id`** |
 | `GET` | `/api/v1/events` | bearer | List events (filter: `source_id`, `domain`, time window, `acked`, cursor pagination) |
+| `GET` | `/api/v1/events/stream` | bearer | **Server-Sent Events**: newly persisted events pushed live (filters: `source_id`, `event_type`, `min_severity`) |
 | `GET` | `/api/v1/events/{event_id}` | bearer | One event |
 | `POST` | `/api/v1/events/{event_id}/ack` | bearer | Acknowledge as handled → `200` (`404` unknown); audited as `event.ack` |
 | `GET` | `/api/v1/audit` | bearer | Audit trail (`?action=`, `?limit=`); `503` when audit is not wired |
@@ -255,7 +256,9 @@ Event acknowledgement and outbound webhooks (blueprint V-07):
   (old databases gain the columns via migration). `GET /events`
   accepts `?acked=true|false` to split pending from handled; the
   fields ride on `EventView`.
-- **Webhook notifications**: set `VISION_WEBHOOK_URL` and every
+- **Webhook notifications**: set `VISION_WEBHOOK_URL` (one URL, or a
+  comma-separated list to fan out — each destination gets its own
+  outbox row) and every
   persisted event at or above `VISION_WEBHOOK_MIN_SEVERITY` (default
   `warning`; `debug`/`info`/`critical` also accepted) is POSTed as
   the full event JSON with `X-Vision-Event-Type` /

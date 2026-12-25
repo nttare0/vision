@@ -126,6 +126,7 @@ See [`README_TESTING.md`](README_TESTING.md) for the full testing guide.
 - ⚙️ [Operations guide](docs/operations.md) — install, run, upgrade, back up & troubleshoot
 - 📘 [Architecture](docs/architecture.md) · [Event schema](docs/event-schema.md) · [Camera-to-event pipeline](docs/camera-to-event-pipeline.md) · [API](docs/api.md) · [Security](docs/security.md)
 - 📊 [Model evaluation](docs/evaluation.md) — representative set, pinned checksums, per-condition metrics
+- 🔌 [Integrations](docs/integrations.md) — webhooks (signed, fan-out), SSE stream, REST recipes, HA/MQTT bridges
 
 ## License & attribution
 
