@@ -35,6 +35,7 @@ class OnnxDetector:
         conf_threshold: float = 0.35,
         iou_threshold: float = 0.45,
         providers: list[str] | None = None,
+        nms_class_agnostic: bool = False,
     ) -> None:
         if layout not in LAYOUTS:
             raise ValueError(f"layout must be one of {LAYOUTS}, got {layout!r}")
@@ -48,6 +49,10 @@ class OnnxDetector:
         self.labels = labels if labels is not None else list(COCO_LABELS)
         self.conf_threshold = conf_threshold
         self.iou_threshold = iou_threshold
+        # Multi-label heads (independent sigmoids) emit one box per
+        # plausible class; class-agnostic NMS keeps the best label per
+        # cluster instead of counting duplicates as false positives.
+        self.nms_class_agnostic = nms_class_agnostic
         self._providers = providers
         self._session = None
         self._input_name: str | None = None
@@ -176,6 +181,7 @@ class OnnxDetector:
                 iou_threshold=self.iou_threshold,
                 class_names=self.labels,
                 input_size=self._input_size,
+                class_agnostic_nms=self.nms_class_agnostic,
             )
         else:
             scores_n, labels_n, boxes_n = self._pick_detr_outputs(session)

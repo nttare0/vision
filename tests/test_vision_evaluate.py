@@ -12,10 +12,18 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from vision_detect.evaluate import _gate, evaluate, load_dataset, main
+from vision_detect.evaluate import (
+    _gate,
+    best_operating_point,
+    evaluate,
+    load_dataset,
+    main,
+    sweep_operating_points,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TOY = REPO_ROOT / "tests" / "fixtures" / "toy_yolo.onnx"
+TOY_LABELS = ["person", "car", "dog"]  # the fixture export's class map
 REAL_MODEL = REPO_ROOT / "models" / "tiny-trained.onnx"
 REAL_MODEL_LABELS = ["person", "cat", "horse", "cup"]
 
@@ -50,6 +58,97 @@ def _dataset(tmp_path: Path, *, boxes, sequences=None) -> Path:
     path = tmp_path / "annotations.json"
     path.write_text(json.dumps(data))
     return path
+
+
+class TestNmsMode:
+    def test_report_records_nms_mode(self, tmp_path):
+        dataset = _dataset(
+            tmp_path, boxes=[[{"xywh": [0.4, 0.4, 0.2, 0.2], "label": "person"}]]
+        )
+        report = evaluate(
+            TOY, dataset, labels=TOY_LABELS, nms_mode="agnostic", split="all"
+        )
+        assert report["model"]["nms"] == "agnostic"
+
+    def test_default_is_per_class(self, tmp_path):
+        dataset = _dataset(
+            tmp_path, boxes=[[{"xywh": [0.4, 0.4, 0.2, 0.2], "label": "person"}]]
+        )
+        report = evaluate(TOY, dataset, labels=TOY_LABELS, split="all")
+        assert report["model"]["nms"] == "per-class"
+
+    def test_unknown_mode_rejected(self, tmp_path):
+        dataset = _dataset(
+            tmp_path, boxes=[[{"xywh": [0.4, 0.4, 0.2, 0.2], "label": "person"}]]
+        )
+        with pytest.raises(ValueError, match="unknown nms_mode"):
+            evaluate(TOY, dataset, labels=TOY_LABELS, nms_mode="fancy", split="all")
+
+
+class TestDatasetPathForms:
+    def test_directory_is_accepted(self, tmp_path):
+        dataset = _dataset(
+            tmp_path, boxes=[[{"xywh": [0.4, 0.4, 0.2, 0.2], "label": "person"}]]
+        )
+        by_file = evaluate(TOY, dataset, labels=TOY_LABELS, split="all")
+        by_dir = evaluate(TOY, dataset.parent, labels=TOY_LABELS, split="all")
+        # Image paths resolve relative to the annotations file either way.
+        assert by_dir["dataset"]["path"] == by_file["dataset"]["path"]
+        assert by_dir["accuracy"]["precision"] == by_file["accuracy"]["precision"]
+
+    def test_directory_without_annotations_names_the_file(self, tmp_path):
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        with pytest.raises(ValueError, match="annotations.json"):
+            load_dataset(empty)
+
+
+class TestOperatingPoints:
+    def test_best_point_maximises_f1(self):
+        points = [
+            {"conf": 0.5, "precision": 0.1, "recall": 0.9, "f1": 0.18},
+            {"conf": 0.8, "precision": 0.6, "recall": 0.5, "f1": 0.545},
+            {"conf": 0.9, "precision": 0.9, "recall": 0.3, "f1": 0.45},
+        ]
+        assert best_operating_point(points)["conf"] == 0.8
+
+    def test_best_point_ties_break_to_higher_threshold(self):
+        points = [
+            {"conf": 0.6, "precision": 0.5, "recall": 0.5, "f1": 0.5},
+            {"conf": 0.9, "precision": 0.5, "recall": 0.5, "f1": 0.5},
+        ]
+        assert best_operating_point(points)["conf"] == 0.9
+        assert best_operating_point([]) is None
+
+    def test_sweep_returns_one_row_per_threshold(self, tmp_path):
+        dataset = _dataset(
+            tmp_path,
+            boxes=[[{"xywh": [0.4, 0.4, 0.2, 0.2], "label": "person"}]],
+        )
+        points = sweep_operating_points(
+            TOY,
+            dataset,
+            confs=[0.5, 0.9],
+            labels=TOY_LABELS,
+            split="all",
+            benchmark_iterations=0,
+        )
+        assert [p["conf"] for p in points] == [0.5, 0.9]
+        for point in points:
+            assert {"conf", "precision", "recall", "f1", "map50", "map50_95"} <= set(point)
+            assert 0.0 <= point["precision"] <= 1.0
+            assert 0.0 <= point["recall"] <= 1.0
+
+    def test_sweep_without_benchmark_marks_latency_skipped(self, tmp_path):
+        dataset = _dataset(
+            tmp_path,
+            boxes=[[{"xywh": [0.4, 0.4, 0.2, 0.2], "label": "person"}]],
+        )
+        report = evaluate(
+            TOY, dataset, labels=TOY_LABELS, split="all", benchmark_iterations=0
+        )
+        assert report["latency"]["skipped"] is True
+        assert report["latency"]["iterations"] == 0
 
 
 class TestLoadDataset:

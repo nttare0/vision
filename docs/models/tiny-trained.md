@@ -10,7 +10,8 @@
 | sha256 | `c7d30427d96dbd410f669c19bfed4dc491d520fc3ccb6f85862a1ad568b837ec` |
 | Classes | `person`, `cat`, `horse`, `cup` — **order matters**, pass `--labels person,cat,horse,cup` to the eval CLI |
 | Production interface | `OnnxDetector(layout="yolo", …)` — the same path `scripts/train_labelled_detector.py::validate_onnx` exercises |
-| Operating point | conf **0.70** (sweep-pinned; see `../evaluation.md`) |
+| Decode | **class-agnostic NMS** (`nms_class_agnostic=True`) — the head is multi-label, per-class NMS leaves cross-class duplicates; see `../evaluation.md` § NMS mode |
+| Operating point | conf **0.70** for recall-first (P 0.204 / R 0.667); conf **0.85** for max F1 (P 0.681 / R 0.464). Both measured — see the sweep table in `../evaluation.md` |
 | License | Apache-2.0 (repository license); training data are synthetic renders (`../../datasets/labelled-v2/SOURCES.md`) |
 
 ## Acquisition (train — weights are never bundled)
@@ -41,7 +42,7 @@ PYTHONPATH=packages/vision-detect/src python -m vision_detect.evaluate \
     --model models/tiny-trained.onnx \
     --dataset datasets/labelled-v2 \
     --labels person,cat,horse,cup \
-    --conf 0.7 --split eval \
+    --conf 0.7 --split eval --nms agnostic --sweep \
     --verify-sha256 c7d30427d96dbd410f669c19bfed4dc491d520fc3ccb6f85862a1ad568b837ec
 ```
 
@@ -50,5 +51,8 @@ Never cite this card itself for accuracy — cite the report.
 ## Limitations
 
 Synthetic-only data, no real cameras; per-class/per-condition
-breakdown and the full limitation list (including the precision
-flood) are in `../evaluation.md`.
+breakdown and the full limitation list are in `../evaluation.md`.
+Remaining false positives are background responses, not duplicates —
+the confidence threshold is the current lever (the sweep table shows
+the exact trade-off); training a sharper background class is the next
+model-side improvement.

@@ -58,7 +58,16 @@ def _sha256(path: Path) -> str:
 
 
 def load_dataset(path: Path) -> dict:
-    """Load + validate the labelled dataset JSON (clear errors only)."""
+    """Load + validate the labelled dataset JSON (clear errors only).
+
+    ``path`` may be the dataset **directory** (``datasets/labelled-v2``)
+    or the annotations file itself — every documented reproduce command
+    passes the directory, so resolving it here keeps those commands
+    working instead of failing on a directory read (V-20).
+    """
+    path = Path(path)
+    if path.is_dir():
+        path = path / "annotations.json"
     try:
         data = json.loads(path.read_text())
     except (OSError, ValueError) as exc:
@@ -128,10 +137,17 @@ def evaluate(
     verify_sha256: str | None = None,
     benchmark_iterations: int = 30,
     split: str | None = "eval",
+    nms_mode: str = "per-class",
 ) -> dict:
     """Run the full evaluation → report dict (see module docstring)."""
     if not model.is_file():
         raise ValueError(f"model not found: {model}")
+    # Accept a dataset directory everywhere a file is accepted: image
+    # paths inside the JSON are relative to the annotations file, so
+    # resolve once here instead of making callers remember (V-20).
+    dataset_path = Path(dataset_path)
+    if dataset_path.is_dir():
+        dataset_path = dataset_path / "annotations.json"
     model_sha = _sha256(model)
     if verify_sha256 and model_sha != verify_sha256.lower():
         raise ValueError(
@@ -146,8 +162,14 @@ def evaluate(
             "(pass --labels in model class order)"
         )
 
+    if nms_mode not in ("per-class", "agnostic"):
+        raise ValueError(f"unknown nms_mode: {nms_mode!r}")
     detector = OnnxDetector(
-        model, layout=layout, labels=labels, conf_threshold=conf
+        model,
+        layout=layout,
+        labels=labels,
+        conf_threshold=conf,
+        nms_class_agnostic=nms_mode == "agnostic",
     )
     verify = detector.verify()
 
@@ -252,12 +274,27 @@ def evaluate(
             {"id": seq.get("id", "?"), **evaluate_tracking(gt_frames, pred_frames).as_dict()}
         )
 
-    latency = run_benchmark(
-        detector,
-        first_image or Image.new("RGB", (640, 480)),
-        iterations=benchmark_iterations,
-        warmup=3,
-    )
+    if benchmark_iterations >= 1:
+        latency = run_benchmark(
+            detector,
+            first_image or Image.new("RGB", (640, 480)),
+            iterations=benchmark_iterations,
+            warmup=3,
+        )
+    else:
+        # Used by sweep_operating_points: accuracy only, no timing noise.
+        latency = {
+            "iterations": 0.0,
+            "mean_ms": 0.0,
+            "p50_ms": 0.0,
+            "p95_ms": 0.0,
+            "min_ms": 0.0,
+            "max_ms": 0.0,
+            "fps": 0.0,
+            "cpu_ms": 0.0,
+            "peak_rss_mb": None,
+            "skipped": True,
+        }
     e2e_seconds = time.perf_counter() - e2e_started
     dataset_tree_sha = hashlib.sha256(
         (dataset_path.read_bytes() + "".join(sorted(image_hashes)).encode())
@@ -272,6 +309,7 @@ def evaluate(
             "sha256": model_sha,
             "layout": layout,
             "conf_threshold": conf,
+            "nms": nms_mode,
             "verify": verify,
         },
         "dataset": {
@@ -288,6 +326,75 @@ def evaluate(
         "accuracy": detection_out,
         "tracking": tracking_reports,
     }
+
+
+def sweep_operating_points(
+    model: Path,
+    dataset_path: Path,
+    *,
+    confs: list[float] | None = None,
+    layout: str = "yolo",
+    labels: list[str] | None = None,
+    nms_mode: str = "per-class",
+    split: str | None = "eval",
+    benchmark_iterations: int = 0,
+    verify_sha256: str | None = None,
+) -> list[dict]:
+    """Score micro precision/recall across confidence thresholds (V-20).
+
+    A confidence threshold is an *operating point*, not a property of
+    the model: on a small detector the useful question is "how much
+    precision do I buy per point of recall". This re-runs the normal
+    evaluation at each threshold (decode + NMS happen at that
+    threshold, so the numbers match what a deployment would actually
+    see) and returns one row per point, sorted by threshold, each
+    tagged with ``f1``.
+
+    ``benchmark_iterations=0`` skips the latency loop — a sweep is
+    about accuracy and re-benchmarking every point wastes wall time.
+    """
+    grid = confs if confs is not None else [
+        round(0.05 * i, 2) for i in range(10, 20)  # 0.50 .. 0.95
+    ]
+    points: list[dict] = []
+    for conf in grid:
+        report = evaluate(
+            model,
+            dataset_path,
+            layout=layout,
+            labels=labels,
+            conf=conf,
+            verify_sha256=verify_sha256,
+            benchmark_iterations=benchmark_iterations,
+            split=split,
+            nms_mode=nms_mode,
+        )
+        acc = report["accuracy"]
+        precision = float(acc["precision"])
+        recall = float(acc["recall"])
+        f1 = (
+            2 * precision * recall / (precision + recall)
+            if precision + recall
+            else 0.0
+        )
+        points.append(
+            {
+                "conf": conf,
+                "precision": round(precision, 6),
+                "recall": round(recall, 6),
+                "f1": round(f1, 6),
+                "map50": acc["map50"],
+                "map50_95": acc["map"],
+            }
+        )
+    return points
+
+
+def best_operating_point(points: list[dict]) -> dict | None:
+    """The row with the highest F1 (ties → higher threshold)."""
+    if not points:
+        return None
+    return max(points, key=lambda p: (p["f1"], p["conf"]))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -315,6 +422,31 @@ def main(argv: list[str] | None = None) -> int:
         choices=["eval", "train", "all"],
         help="which labelled split to evaluate (datasets without splits: all)",
     )
+    parser.add_argument(
+        "--nms",
+        dest="nms_mode",
+        default="per-class",
+        choices=["per-class", "agnostic"],
+        help=(
+            "NMS mode: per-class (YOLO convention, default) or agnostic "
+            "(collapse cross-class duplicates — right for multi-label "
+            "heads such as the bundled tiny-trained model)"
+        ),
+    )
+    parser.add_argument(
+        "--sweep",
+        action="store_true",
+        help=(
+            "also sweep confidence thresholds and report precision/recall/F1 "
+            "per operating point (adds ~2 s per point)"
+        ),
+    )
+    parser.add_argument(
+        "--sweep-step",
+        type=float,
+        default=0.05,
+        help="threshold step for --sweep over 0.50..0.95 (default 0.05)",
+    )
     parser.add_argument("--benchmark-iterations", type=int, default=30)
     parser.add_argument(
         "--min-map50",
@@ -335,9 +467,30 @@ def main(argv: list[str] | None = None) -> int:
         labels=labels,
         conf=args.conf,
         verify_sha256=args.verify_sha256,
+        nms_mode=args.nms_mode,
         benchmark_iterations=args.benchmark_iterations,
         split=args.split,
     )
+    points: list[dict] = []
+    if args.sweep:
+        step = args.sweep_step if args.sweep_step > 0 else 0.05
+        grid = [round(0.5 + step * i, 4) for i in range(int(round(0.45 / step)) + 1)]
+        grid = [c for c in grid if 0.5 <= c <= 0.95]
+        print(f"sweeping {len(grid)} operating points ({grid[0]:.2f}..{grid[-1]:.2f})…")
+        points = sweep_operating_points(
+            args.model,
+            args.dataset,
+            confs=grid,
+            layout=args.layout,
+            labels=labels,
+            nms_mode=args.nms_mode,
+            split=args.split,
+            benchmark_iterations=0,
+            verify_sha256=args.verify_sha256,
+        )
+        report["operating_points"] = points
+        report["recommended"] = best_operating_point(points)
+
     acc = report["accuracy"]
     print(f"model:      {report['model']['path']}")
     print(f"sha256:     {report['model']['sha256']}")
@@ -355,6 +508,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"tracking[{t['id']}]: IDF1={t['idf1']:.4f} MOTA={t['mota']:.4f} "
               f"IDSW={t['id_switches']} HOTA={t['hota']:.4f} "
               f"(DetA={t['hota_det_a']:.4f} AssA={t['hota_ass_a']:.4f})")
+    if points:
+        print("operating points (precision/recall trade-off by conf):")
+        best = best_operating_point(points) or {}
+        for point in points:
+            marker = "*" if point is best else " "
+            print(f" {marker} conf {point['conf']:.2f}  P={point['precision']:.4f} "
+                  f"R={point['recall']:.4f} F1={point['f1']:.4f} "
+                  f"mAP50={point['map50']:.4f}")
+        if best:
+            print(f"recommended: conf {best['conf']:.2f} "
+                  f"(max F1 {best['f1']:.4f})")
     lat = report["latency"]
     print(f"latency:    mean {lat['mean_ms']:.2f} ms  p95 {lat['p95_ms']:.2f} ms  "
           f"({lat['fps']:.1f} fps), cpu {lat['cpu_ms']:.2f} ms/detect, "

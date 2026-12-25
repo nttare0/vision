@@ -20,7 +20,7 @@ Status vocabulary:
 | D5 | Cooldown / repeated events | **CI-PROVEN** | `tests/test_camera_rules.py` `TestCooldownContract` (0 = no-cooldown, ≥1 s semantics, 1 s event-id floor) + `docs/api.md` |
 | D6 | Multi-object rule correctness | **CI-PROVEN** | `tests/test_camera_rules.py`: `test_two_tracks_cross_line_in_opposite_directions` (:430), `test_zone_entry_and_exit_are_per_track` (:465), `test_two_new_tracks_entering_same_frame_emit_separately`, `test_mixed_tracked_and_untracked_frame` (:539) |
 | D7 | Credential redaction | **CI-PROVEN** | `tests/test_vision_core_providers.py:103`, `:110` |
-| D8 | Model evaluation published | **CI-PROVEN** | `docs/evaluation.md` + `docs/evaluation-report.json` (V-17, `evaluate --min-map50` gate exits 3 on regression) |
+| D8 | Model evaluation published | **CI-PROVEN** | `docs/evaluation.md` + `docs/evaluation-report.json` (V-17/V-20, `evaluate --min-map50` gate exits 3 on regression; report pins NMS mode + operating-point sweep) |
 
 ## 2. Runtime evidence (audit p.8) — HARDWARE, blocks the tag
 
