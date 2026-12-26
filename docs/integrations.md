@@ -14,6 +14,7 @@ can tolerate.
 | **SSE stream** (`/api/v1/events/stream`) | push | instant | bearer token | Live UIs, long-running consumers |
 | **Edge agent sync** | push | batched | bearer token | Offline/edge sites that reconnect |
 | **Calendar entity** (`calendar.llmvision`) | pull | on demand | HA user | Human-facing timeline in HA |
+| **`GET /metrics`** (Prometheus) | pull | every scrape | bearer token | Grafana/Prometheus/alerting |
 
 Everything is **persist-first**: an event is written to SQLite before any
 outbound delivery is attempted, so a consumer that is down never loses an
@@ -306,6 +307,9 @@ duplicate rows.
   It survives restarts, retries, and tells you what is stuck.
 - **A live dashboard** → SSE; backfill with REST on reconnect.
 - **Analytics / warehouse** → REST pagination loop, hourly.
+- **Monitoring/alerting** → scrape `GET /metrics` (queue depth, webhook
+  backlog and dead letters, stream drops, camera states); see the
+  operations guide's Prometheus section.
 - **Two-way state** → acknowledge over REST once your system handled the
   event; do not re-post it.
 

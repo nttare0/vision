@@ -395,6 +395,7 @@ def create_app(
     media_max_duration_seconds: int = 300,
     cameras=None,
     stream_hub=None,
+    metrics_enabled: bool = True,
 ) -> FastAPI:
     """Build the FastAPI application around injected platform components.
 
@@ -570,6 +571,89 @@ def create_app(
             queue=queue,
             stream=stream_hub.stats if stream_hub is not None else {},
         )
+
+    # Prometheus exposition (V-22): one scrape endpoint reusing the
+    # counters /health and /webhook-outbox already compute. Bounded
+    # labels only (method x status, fixed enums) — see metrics.py.
+    request_counter = None
+    if metrics_enabled:
+        from fastapi.responses import PlainTextResponse
+
+        from .metrics import CONTENT_TYPE, RequestCounter, render_metrics
+
+        request_counter = RequestCounter()
+
+        @app.middleware("http")
+        async def _count_requests(request: Request, call_next):
+            response = await call_next(request)
+            try:
+                request_counter.record(request.method, response.status_code)
+            except Exception:  # noqa: BLE001 - never break a response
+                pass
+            return response
+
+        @app.get("/metrics", tags=["ops"], include_in_schema=False)
+        async def prometheus_metrics(
+            _auth: None = Depends(auth),
+        ) -> PlainTextResponse:
+            """Scrape endpoint (bearer auth; use Prometheus bearer_token_file).
+
+            Missing components simply produce fewer series — a scrape
+            must not fail because one store is unavailable.
+            """
+            health: dict[str, str] = {}
+            jobs_counts: dict[str, int] = {}
+            outbox_stats: dict[str, int] | None = None
+            stream_stats: dict[str, int] | None = None
+            camera_counts: dict[str, int] | None = None
+            detector_configured: bool | None = None
+            try:
+                for status_value in (JobStatus.QUEUED, JobStatus.RUNNING):
+                    jobs_counts[status_value.value] = await jobs.count(
+                        status_value
+                    )
+                health["jobs"] = "ok"
+            except Exception:  # noqa: BLE001 - partial scrape beats none
+                health["jobs"] = "error"
+            if stream_hub is not None:
+                stream_stats = dict(stream_hub.stats)
+            if notifier is not None and notifier.outbox is not None:
+                try:
+                    outbox_stats = await notifier.outbox.stats()
+                except Exception:  # noqa: BLE001
+                    outbox_stats = None
+            if cameras is not None:
+                try:
+                    rows = await cameras.list()
+                    counts: dict[str, int] = {}
+                    for row in rows:
+                        state = str(
+                            getattr(row, "state", None)
+                            or (row.get("state") if isinstance(row, dict) else "")
+                            or "unknown"
+                        )
+                        counts[state] = counts.get(state, 0) + 1
+                    camera_counts = counts
+                    health["cameras"] = "ok"
+                except Exception:  # noqa: BLE001
+                    health["cameras"] = "error"
+            try:
+                detector_configured = bool(
+                    worker.detector_status().get("enabled")
+                )
+            except Exception:  # noqa: BLE001
+                detector_configured = None
+            body = render_metrics(
+                version=app.version,
+                health=health,
+                jobs=jobs_counts or None,
+                outbox=outbox_stats,
+                stream=stream_stats,
+                cameras=camera_counts,
+                detector_configured=detector_configured,
+                requests=request_counter,
+            )
+            return PlainTextResponse(body, media_type=CONTENT_TYPE)
 
     @app.post(
         "/api/v1/analysis-jobs",

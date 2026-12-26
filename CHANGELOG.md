@@ -110,6 +110,17 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   precision/recall budget instead of a single precision number.
   `docs/evaluation.md` carries both tables and the refreshed HOTA
   numbers (the report is no longer HOTA-free).
+- **Prometheus exposition (V-22)**: `GET /metrics` serves
+  `text/plain; version=0.0.4` — build info, per-component health,
+  analysis-job queue depth, webhook outbox pending/delivered/dead,
+  SSE subscribers/published/dropped, cameras by state, detector
+  configured, and a bounded `vision_http_requests_total{method,status}`
+  counter. Bearer auth (Prometheus `bearer_token_file`), no new
+  dependency, fixed-enum labels only (ids never become labels) and a
+  failing store drops its family instead of breaking the scrape.
+  `VISION_METRICS=0` disables the route; documented in
+  `docs/operations.md` with a scrape-config example and the alert
+  recipes.
 - **Trainer augmentation (V-21, experiment)**:
   `train_labelled_detector.py --augment` adds random flip + crop,
   including crops that contain no objects (a supervised "stay quiet"

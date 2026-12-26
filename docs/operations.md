@@ -64,6 +64,7 @@ python -m vision_api rtsp --url rtsp://cam/stream --max-frames 60  # RTSP sampli
 | `VISION_WEBHOOK_SECRET` | — | HMAC-SHA256 key for `X-Vision-Signature`; unset = unsigned deliveries |
 | `VISION_WEBHOOK_SECRETS` | — | JSON map `{url: secret}` to sign per destination |
 | `VISION_EVENT_STREAM` | `1` | `0`/`false` disables `GET /api/v1/events/stream` (SSE push) |
+| `VISION_METRICS` | `1` | `0`/`false` disables `GET /metrics` (Prometheus exposition) |
 
 **Video path (FFmpeg):** video uploads and the `rtsp` role need
 `ffmpeg` and `ffprobe` on PATH — the Docker images install FFmpeg in
@@ -90,6 +91,38 @@ curl http://localhost:8000/api/v1/health
 - Wiring these into n8n, Node-RED, a warehouse or a broker:
   [`docs/integrations.md`](integrations.md) (surface matrix, signature
   verification, topology limits)
+
+### Prometheus scraping
+
+`GET /metrics` serves the Prometheus text format (bearer auth — point
+Prometheus at a `bearer_token_file`):
+
+```yaml
+scrape_configs:
+  - job_name: vision
+    scrape_interval: 30s
+    bearer_token_file: /etc/prometheus/vision.token
+    static_configs:
+      - targets: ["vision:8080"]
+```
+
+| Family | Type | Meaning |
+|---|---|---|
+| `vision_info` | gauge | build version as a label |
+| `vision_component_up{component}` | gauge | 1/0 per store checked at scrape (`jobs`, `cameras`) |
+| `vision_analysis_jobs{status}` | gauge | queue depth by status |
+| `vision_webhook_outbox{state}` | gauge | pending / delivered / dead rows |
+| `vision_event_stream_subscribers` | gauge | attached SSE consumers |
+| `vision_event_stream_published_total` | counter | events offered to the stream |
+| `vision_event_stream_dropped_total` | counter | frames shed for slow consumers |
+| `vision_cameras{state}` | gauge | registered cameras by runtime state |
+| `vision_detector_configured` | gauge | 1 when a local ONNX model is wired |
+| `vision_http_requests_total{method,status}` | counter | requests served by this process |
+
+Labels are fixed enums only — camera ids, event ids and URLs never
+become labels, and a store that is down drops its family instead of
+failing the scrape. Alert on `vision_webhook_outbox{state="dead"} > 0`
+and `vision_event_stream_dropped_total` increasing.
 
 ## Backup and restore
 

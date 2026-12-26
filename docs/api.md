@@ -7,6 +7,7 @@ running. All routes live under `/api/v1`.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
+| `GET` | `/metrics` | bearer | Prometheus text exposition (jobs, outbox, stream, cameras, request counters); `VISION_METRICS=0` disables |
 | `GET` | `/api/v1/health` | **none** (probe-safe) | Component status (`events`, `jobs`, `cameras`, `detector`), queue depth, stream counters (`subscribers`/`published`/`dropped`), `ok`/`degraded` |
 | `POST` | `/api/v1/analysis-jobs` | bearer | Submit an analysis job → `202` + job id |
 | `GET` | `/api/v1/analysis-jobs` | bearer | List jobs (filter: `status`, cursor pagination) |
