@@ -188,6 +188,46 @@ figure in the previous revision was per-class NMS on a noisier host
 sample; both are inside the same order of magnitude and neither is a
 hardware guarantee.
 
+## Experiment — crop/flip augmentation (V-21, not adopted)
+
+The false positives above are background responses, so the obvious
+next hypothesis was "show the model more background": the trainer gained
+an opt-in `--augment` mode that randomly flips and crops each training
+image (60–100 % of the frame). Crops that cut every object away become
+pure-negative samples, which is the signal that should teach
+suppression. Measured on the same eval split, same decode (agnostic
+NMS), same sweep:
+
+| Metric | Pinned model | `--augment` |
+|---|---|---|
+| mAP50 | 0.527 | **0.580** |
+| mAP50–95 | 0.301 | 0.302 |
+| Recall @ conf 0.70 | 0.667 | **0.754** |
+| Precision @ conf 0.70 | **0.204** | 0.128 |
+| Precision @ conf 0.85 | **0.681** | 0.433 |
+| Best F1 (its own best conf) | 0.552 @ 0.85 | **0.620 @ 0.90** |
+| HOTA (crowd / night / occlusion) | **0.415 / 0.313 / 0.142** | 0.321 / 0.242 / 0.157 |
+
+**Verdict: not adopted as the pinned model.** The augmentation does what
+it was designed to do — better ranking (mAP50 +10 %) and +9 points of
+recall — but it also makes the model chattier: more low-confidence
+background detections survive at moderate thresholds, so precision at
+0.70/0.85 falls and tracking HOTA degrades, even though the max-F1 point
+improves (0.620 vs 0.552).
+
+What that tells us is more useful than the number: the false-positive
+problem is **capacity/data limited**, not "the model never saw empty
+frames". The shrunk detector has to represent both object appearance and
+background texture in the same 48→96 channel stack; teaching it more
+background does not create the capacity to separate them. A real fix
+needs either more capacity, more/real training data, or a two-stage
+proposal + classifier design — all of which are out of scope for a
+sandbox with no external weights.
+
+`--augment` stays available (and tested) for anyone retraining with
+more data, and the pinned sha/report above are unchanged: this is a
+recorded negative result, not a silent default change.
+
 ## What this report does NOT claim
 
 - **No real-camera numbers.** No RTSP source, real night footage,

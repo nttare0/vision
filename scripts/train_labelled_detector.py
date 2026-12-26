@@ -106,6 +106,70 @@ def assign_targets(boxes: list[dict], n_classes: int) -> tuple[torch.Tensor, tor
     return box_t, cls_t
 
 
+def _augment(
+    tensor: torch.Tensor, boxes: list[dict], rng: np.random.Generator
+) -> tuple[torch.Tensor, list[dict]]:
+    """Random flip + crop for one training image (V-21).
+
+    Two effects matter for the false-positive problem measured in
+    docs/evaluation.md:
+
+    - a crop of 60–100 % keeps objects at different scales and
+      positions, so the head cannot rely on absolute geometry;
+    - a crop can contain **no objects at all**. Those samples carry a
+      supervised "stay quiet" signal (all cells negative), which is
+      exactly what the model was missing: its errors were background
+      responses, not duplicate boxes.
+
+    Boxes are clipped to the crop and dropped when their visible area
+    collapses. The crop is resampled back to ``INPUT_SIZE`` so the
+    model always sees the same tensor shape.
+    """
+    if rng.random() < 0.5 and boxes:
+        tensor = torch.flip(tensor, dims=[2])  # width axis
+        flipped = []
+        for box in boxes:
+            x, y, w, h = box["xywh"]
+            flipped.append({"xywh": [1.0 - x - w, y, w, h], "label": box["label"]})
+        boxes = flipped
+    if rng.random() < 0.8:
+        scale = float(rng.uniform(0.6, 1.0))
+        x0 = float(rng.uniform(0.0, 1.0 - scale))
+        y0 = float(rng.uniform(0.0, 1.0 - scale))
+        x1p = int(round((x0 + scale) * INPUT_SIZE))
+        y1p = int(round((y0 + scale) * INPUT_SIZE))
+        x0p = int(round(x0 * INPUT_SIZE))
+        y0p = int(round(y0 * INPUT_SIZE))
+        cropped = tensor[:, y0p:y1p, x0p:x1p]
+        tensor = F.interpolate(
+            cropped.unsqueeze(0),
+            size=(INPUT_SIZE, INPUT_SIZE),
+            mode="bilinear",
+            align_corners=False,
+        ).squeeze(0)
+        kept = []
+        for box in boxes:
+            x, y, w, h = box["xywh"]
+            nx = (x - x0) / scale
+            ny = (y - y0) / scale
+            nw = w / scale
+            nh = h / scale
+            left = max(0.0, nx)
+            top = max(0.0, ny)
+            right = min(1.0, nx + nw)
+            bottom = min(1.0, ny + nh)
+            if right - left <= 0.01 or bottom - top <= 0.01:
+                continue  # object (almost) cropped away
+            kept.append(
+                {
+                    "xywh": [left, top, right - left, bottom - top],
+                    "label": box["label"],
+                }
+            )
+        boxes = kept
+    return tensor, boxes
+
+
 def render_tensor(scene: int, condition: str) -> tuple[torch.Tensor, list[dict]]:
     img, boxes = builder.render_image(scene, condition)
     arr = np.asarray(
@@ -167,7 +231,14 @@ def loss_fn(raw: torch.Tensor, batch_boxes: list[list[dict]]) -> torch.Tensor:
     )
 
 
-def train(iters: int, lr: float, seed: int, batch_size: int) -> TinyDetector:
+def train(
+    iters: int,
+    lr: float,
+    seed: int,
+    batch_size: int,
+    *,
+    augment: bool = False,
+) -> TinyDetector:
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     model = TinyDetector(len(builder.CLASSES))
@@ -183,6 +254,8 @@ def train(iters: int, lr: float, seed: int, batch_size: int) -> TinyDetector:
         batch_boxes = []
         for sc, cd in zip(scenes, conds):
             tensor, boxes = render_tensor(int(builder.TRAIN_SCENES[int(sc)]), cd)
+            if augment:
+                tensor, boxes = _augment(tensor, boxes, rng)
             batch_img.append(tensor)
             batch_boxes.append(boxes)
         x = torch.stack(batch_img)
@@ -277,6 +350,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--batch-size", type=int, default=6)
     parser.add_argument(
+        "--augment",
+        action="store_true",
+        help=(
+            "random flip + crop (crops can be object-free, which teaches "
+            "background suppression). Off by default so the pinned "
+            "reproduction stays byte-identical; a run with this flag is a "
+            "different model and needs its own sha pin."
+        ),
+    )
+    parser.add_argument(
         "--out", type=Path, default=ROOT / "models" / "tiny-trained.onnx"
     )
     parser.add_argument(
@@ -303,7 +386,13 @@ def main(argv: list[str] | None = None) -> int:
         model.eval()
         print(f"loaded checkpoint: {ckpt}")
     else:
-        model = train(args.iters, args.lr, args.seed, args.batch_size)
+        model = train(
+            args.iters,
+            args.lr,
+            args.seed,
+            args.batch_size,
+            augment=args.augment,
+        )
         ckpt = args.out.with_suffix(".pt")
     ckpt.parent.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), ckpt)
