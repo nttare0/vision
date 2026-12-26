@@ -25,6 +25,11 @@ python scripts/train_labelled_detector.py --iters 500 --seed 7   # → models/ti
 echo "c7d30427d96dbd410f669c19bfed4dc491d520fc3ccb6f85862a1ad568b837ec  models/tiny-trained.onnx" | sha256sum -c -
 ```
 
+`--augment` (random flip + crop, including object-free crops) exists as
+an opt-in alternative: it trades precision for recall and does **not**
+beat this model at the pinned operating points — the measurements and
+the conclusion are in `../evaluation.md` § Experiment.
+
 Training needs the torch stack (see `../evaluation.md` environment
 pins). A different environment yields a different sha — when that
 happens, refresh `../evaluation.md` and `../evaluation-report.json`

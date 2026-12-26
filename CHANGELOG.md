@@ -110,6 +110,15 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   precision/recall budget instead of a single precision number.
   `docs/evaluation.md` carries both tables and the refreshed HOTA
   numbers (the report is no longer HOTA-free).
+- **Trainer augmentation (V-21, experiment)**:
+  `train_labelled_detector.py --augment` adds random flip + crop,
+  including crops that contain no objects (a supervised "stay quiet"
+  signal), with box clipping/dropping and 9 geometry tests. Measured
+  against the pinned model it improves mAP50 (0.527 → 0.580) and recall
+  (0.667 → 0.754) but reduces precision at the pinned thresholds
+  (0.204 → 0.128 at conf 0.70) and HOTA — recorded as a negative result
+  in `docs/evaluation.md`, not adopted as the default, and the pinned
+  weights/report are unchanged.
 - **`VISION_DETECTION_NMS`** (`per-class` \| `agnostic`) wires the
   recommended decode into the API/worker detector, defaulting to
   `per-class`; an unknown value fails at startup instead of silently
