@@ -32,6 +32,8 @@ Environment:
                             ``VISION_WEBHOOK_SECRETS`` JSON map)
 - ``VISION_EVENT_STREAM``   ``0``/``false`` disables the
                             ``/api/v1/events/stream`` SSE push path
+- ``VISION_METRICS``        ``0``/``false`` disables ``GET /metrics``
+                            (Prometheus exposition, bearer auth)
 - ``VISION_WORKER_POLL``    idle poll seconds (default 0.5)
 - ``VISION_WORKER_STALE_AFTER``  seconds before a RUNNING job is treated
                             as crashed and recovered (default 300)
@@ -381,6 +383,10 @@ def build_app_from_env(env: Mapping[str, str] | None = None):
         media_max_duration_seconds=media_max_duration_seconds,
         cameras=cameras,
         stream_hub=stream_hub,
+        metrics_enabled=(
+            resolved.get("VISION_METRICS", "1").strip().lower()
+            not in {"0", "false", "no", "off"}
+        ),
     )
 
 
